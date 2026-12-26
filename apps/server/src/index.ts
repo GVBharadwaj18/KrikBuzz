@@ -1,9 +1,16 @@
 import { buildApp } from './app.js';
+import { connect, migrate, seed } from './db/index.js';
 
-const app = buildApp();
-const port = Number(process.env.PORT ?? 3000);
+const { DATABASE_URL, ADMIN_EMAIL, ADMIN_PASSWORD, PORT } = process.env;
+if (!DATABASE_URL) throw new Error('DATABASE_URL is not set. Copy .env.example to .env, or set it in Render.');
 
-app.listen({ port, host: '0.0.0.0' }).catch((err) => {
+const sql = connect(DATABASE_URL);
+await migrate(sql);
+await seed(sql, ADMIN_EMAIL, ADMIN_PASSWORD);
+
+const app = buildApp(sql);
+
+app.listen({ port: Number(PORT ?? 3000), host: '0.0.0.0' }).catch((err) => {
   app.log.error(err);
   process.exit(1);
 });

@@ -1,4 +1,4 @@
-# Local dev only: Postgres + Redis. Production uses Neon + Upstash.
+# Local dev only: Postgres + Redis, on non-default ports so other projects can keep theirs. Production uses Neon + Upstash.
 services:
   postgres:
     image: postgres:16-alpine
@@ -7,13 +7,17 @@ services:
       POSTGRES_PASSWORD: krikbuzz
       POSTGRES_DB: krikbuzz
     ports:
-      - "5432:5432"
+      - "5433:5432"
+    healthcheck:
+      test: pg_isready -U krikbuzz
+      interval: 2s
+      retries: 15
     volumes:
       - pgdata:/var/lib/postgresql/data
   redis:
     image: redis:7-alpine
     ports:
-      - "6379:6379"
+      - "6380:6379"
 
 volumes:
   pgdata:
