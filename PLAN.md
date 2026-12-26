@@ -345,6 +345,7 @@ The web build is served statically by the Fastify server (one origin, so no CORS
 
 ### Phase 13: Hardening, docs, submit
 - **Build:**
+  - Set `SIMULATOR=on` in Render before testing production and leave it on for grading (off until then to save Neon hours).
   - Full contract and failure test pass against production.
   - README (setup, env, test logins, feature status, load-test numbers, AI usage log).
   - ARCHITECTURE.md (diagram, data model, trade-offs, 100k answer).

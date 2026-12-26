@@ -19,4 +19,6 @@ app.listen({ port: Number(PORT ?? 3000), host: '0.0.0.0' }).catch((err) => {
 
 // Carries every live message, one event name per match. Phase 5 adds the WebSocket listeners.
 const bus = new EventEmitter();
-void runSimulator(sql, bus, app.log, new AbortController().signal);
+// Off unless asked for: a running match keeps the database awake and uses up its free hours.
+if (process.env.SIMULATOR === 'on') void runSimulator(sql, bus, app.log, new AbortController().signal);
+else app.log.info('simulator is off: set SIMULATOR=on to run the match');
