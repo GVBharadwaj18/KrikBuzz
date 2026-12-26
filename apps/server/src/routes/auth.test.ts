@@ -101,7 +101,7 @@ describe('POST /simulate', () => {
   });
 
   it('pause stops the balls at once, next bowls exactly one, resume carries on', async () => {
-    await sql`UPDATE matches SET sim_speed_ms = 1`;
+    await sql`UPDATE matches SET sim_speed_ms = 20`;
     const stop = new AbortController();
     const running = runSimulator(sql, bus, app.log, stop.signal, { isWatching: () => true, breakMs: 10 });
     const seen: number[] = [];

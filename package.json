@@ -15,9 +15,11 @@
     "start": "npm run start -w @krikbuzz/server",
     "test": "vitest run",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "loadtest": "tsx apps/server/scripts/loadtest.ts"
+    "loadtest": "tsx apps/server/scripts/loadtest.ts",
+    "postinstall": "patch-package"
   },
   "devDependencies": {
+    "patch-package": "^8.0.1",
     "typescript": "^5.7.0",
     "vitest": "^3.0.0"
   }

@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import bcrypt from 'bcryptjs';
 import type { Sql } from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -59,6 +60,21 @@ describe('database', () => {
       SELECT 'demo', 1, 1, 2, id, ${bucket} FROM users`;
     await insert('0-5');
     await expect(insert('11+')).rejects.toMatchObject({ code: '23505' });
+  });
+
+  // Neon drops connections. Unpatched, the driver then throws where nothing can catch it (see patches/).
+  it('a connection lost mid-transaction fails that transaction only', async () => {
+    const lost = () =>
+      sql.begin(async (tx) => {
+        await tx`SELECT pg_terminate_backend(pg_backend_pid())`.catch(() => {});
+        await sleep(100);
+        await tx`SELECT 1`;
+      });
+    const results = await Promise.allSettled(Array.from({ length: 10 }, lost));
+    expect(results.map((r) => r.status)).toEqual(Array(10).fill('rejected'));
+    await sleep(200); // The late queries above hit closed connections before anything reopens them.
+    // Every connection in the pool still works.
+    expect(await Promise.all(Array.from({ length: 30 }, () => sql`SELECT pg_sleep(0.01), 1 AS ok`))).toHaveLength(30);
   });
 
   it('?deep=1 pings the database', async () => {

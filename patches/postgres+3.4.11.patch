@@ -1,0 +1,41 @@
+diff --git a/node_modules/postgres/src/connection.js b/node_modules/postgres/src/connection.js
+index bceefe8..2ee1af7 100644
+--- a/node_modules/postgres/src/connection.js
++++ b/node_modules/postgres/src/connection.js
+@@ -441,6 +441,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     remaining = 0
+     incomings = null
+     clearImmediate(nextWriteTimer)
++    chunk = nextWriteTimer = errorResponse = null
+     socket.removeListener('data', data)
+     socket.removeListener('connect', connected)
+     idleTimer.cancel()
+diff --git a/node_modules/postgres/src/index.js b/node_modules/postgres/src/index.js
+index 734c595..8494e2c 100644
+--- a/node_modules/postgres/src/index.js
++++ b/node_modules/postgres/src/index.js
+@@ -237,12 +237,13 @@ function Postgres(a, b) {
+     let savepoints = 0
+       , connection
+       , prepare = null
++      , lost = null
+ 
+     try {
+       await sql.unsafe('begin ' + options.replace(/[^a-z ]/ig, ''), [], { onexecute }).execute()
+       return await Promise.race([
+         scope(connection, fn),
+-        new Promise((_, reject) => connection.onclose = reject)
++        new Promise((_, reject) => connection.onclose = e => (lost = e, reject(e)))
+       ])
+     } catch (error) {
+       throw error
+@@ -290,6 +291,9 @@ function Postgres(a, b) {
+ 
+       function handler(q) {
+         q.catch(e => uncaughtError || (uncaughtError = e))
++        if (lost)
++          return q.reject(lost)
++
+         c.queue === full
+           ? queries.push(q)
+           : c.execute(q) || move(c, full)

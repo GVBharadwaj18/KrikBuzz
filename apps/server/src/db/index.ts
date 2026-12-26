@@ -10,7 +10,13 @@ export function connect(databaseUrl: string) {
   const url = new URL(databaseUrl);
   // Neon adds this, but the driver would forward it as a server setting, which Postgres rejects.
   url.searchParams.delete('channel_binding');
-  return postgres(url.href, { connect_timeout: 10, idle_timeout: 60, onnotice: () => {} });
+  return postgres(url.href, {
+    connect_timeout: 10,
+    idle_timeout: 60,
+    // Only needed to send Postgres arrays, and it crashes the process if the connection drops during it.
+    fetch_types: false,
+    onnotice: () => {},
+  });
 }
 
 export async function migrate(sql: Sql) {
