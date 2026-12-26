@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyBall, bucketOf, currentInnings, matchResult, newMatch, oversString, runRate, scorecard, scorePrediction, toBall,
+  applyBall, bucketOf, currentInnings, matchResult, newMatch, nextOver, oversString, runRate, scorecard, scorePrediction, toBall,
   type Ball, type MatchState, type Outcome, type Team, type Wicket,
 } from './index.js';
 
@@ -144,6 +144,17 @@ describe('applyBall', () => {
 });
 
 describe('predictions', () => {
+  it('knows which over is open to predict', () => {
+    const after = (state: MatchState, outcome: Outcome = {}) => nextOver(next(state, outcome));
+    expect(after(start)).toEqual({ innings: 1, over: 2 });
+    expect(after(play(start, ...times(5, {})))).toEqual({ innings: 1, over: 2 });
+    expect(after(play(start, ...times(6, {})))).toEqual({ innings: 1, over: 3 });
+    expect(after(play(start, ...times(114, {})))).toEqual({ innings: 2, over: 1 });
+    const nineDown = Array.from({ length: 9 }).reduce<MatchState>(bowled, start);
+    expect(after(nineDown, { wicket: { type: 'bowled', player_out: currentInnings(nineDown).striker } })).toEqual({ innings: 2, over: 1 });
+    expect(after(play(start, ...times(234, {})))).toBeNull();
+  });
+
   it('puts runs in the right bucket', () => {
     expect([0, 5, 6, 10, 11, 36].map(bucketOf)).toEqual(['0-5', '0-5', '6-10', '6-10', '11+', '11+']);
   });

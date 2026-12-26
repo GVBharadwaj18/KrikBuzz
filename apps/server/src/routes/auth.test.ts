@@ -105,7 +105,7 @@ describe('POST /simulate', () => {
     const stop = new AbortController();
     const running = runSimulator(sql, bus, app.log, stop.signal, { isWatching: () => true, breakMs: 10 });
     const seen: number[] = [];
-    bus.on('demo', (message) => seen.push(message.seq));
+    bus.on('demo', (message) => message.type === 'ball' && seen.push(message.seq));
     await vi.waitFor(async () => expect(await balls()).toBeGreaterThan(10), 5000);
 
     expect((await simulate({ action: 'pause' }, admin)).json()).toMatchObject({ paused: true });

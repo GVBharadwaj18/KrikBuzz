@@ -8,6 +8,7 @@ import type { Sql } from 'postgres';
 import { Audience } from './audience.js';
 import { authRoutes } from './routes/auth.js';
 import { matchRoutes } from './routes/matches.js';
+import { predictionRoutes } from './routes/predictions.js';
 import { simulateRoutes } from './routes/simulate.js';
 import { attachHub } from './ws/hub.js';
 
@@ -33,6 +34,7 @@ export function buildApp(sql: Sql, { jwtSecret, bus = new EventEmitter(), audien
   app.register(rateLimit, { global: false });
   app.register(authRoutes, { sql }); // Registered, so it loads after the rate limiter it needs.
   matchRoutes(app, sql, audience);
+  predictionRoutes(app, sql);
   simulateRoutes(app, sql, bus);
   attachHub(app, sql, bus, audience);
 

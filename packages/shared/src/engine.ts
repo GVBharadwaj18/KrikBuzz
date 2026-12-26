@@ -186,6 +186,12 @@ export function scorecard(state: MatchState) {
   };
 }
 
+/** The next over to be bowled that has not begun, which is the one to predict. null in the last over of innings 2. */
+export function nextOver(ball: Ball): { innings: number; over: number } | null {
+  if (ball.over < 20 && ball.score_wkts < MAX_WICKETS) return { innings: ball.innings, over: ball.over + 1 };
+  return ball.innings === 1 ? { innings: 2, over: 1 } : null;
+}
+
 /** Lowest to highest: scorePrediction relies on neighbours being adjacent. */
 export const BUCKETS = ['0-5', '6-10', '11+'] as const;
 export type Bucket = (typeof BUCKETS)[number];

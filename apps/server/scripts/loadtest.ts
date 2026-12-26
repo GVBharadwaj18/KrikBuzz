@@ -17,14 +17,16 @@ const OFFLINE_MS = 10_000;
 
 function watch(since?: number) {
   const balls: { seq: number; latency: number }[] = [];
+  const viewer = { balls, joinedAt: 0 };
   const ws = new WebSocket(`${values.url}?matchId=demo${since === undefined ? '' : `&since=${since}`}`);
   ws.on('message', (data) => {
     const message = JSON.parse(String(data));
+    if (message.type === 'hello') viewer.joinedAt = message.latest_seq;
     // shortcut: compares two clocks, so against a remote server any clock difference shows up as latency.
     if (message.type === 'ball') balls.push({ seq: message.seq, latency: Date.now() - Date.parse(message.ts) });
   });
   const ready = new Promise<void>((resolve, reject) => ws.once('message', () => resolve()).once('error', reject));
-  return { ws, balls, ready };
+  return Object.assign(viewer, { ws, ready });
 }
 
 const problems: string[] = [];
@@ -46,19 +48,20 @@ await back.ready;
 await sleep(Math.max(6000, Number(values.seconds) * 1000 - (Date.now() - steady)));
 
 const all = viewers.map((v) => v.balls);
-const expected = seqs(all[0]);
-if (!expected.length) problems.push('no balls arrived');
-all.forEach((balls, i) => {
+const newest = Math.max(...all.flat().map((b) => b.seq));
+if (!all.flat().length) problems.push('no balls arrived');
+viewers.forEach(({ balls, joinedAt }, i) => {
   // The very last ball may still be on its way to some viewers when the test stops.
-  const got = seqs(balls).filter((seq) => seq < expected[expected.length - 1]);
-  if (!inOrder(seqs(balls)) || got.join() !== expected.slice(0, -1).join()) problems.push(`viewer ${i}: got ${seqs(balls)}, expected ${expected}`);
+  if (!inOrder([joinedAt, ...seqs(balls)]) || (seqs(balls).at(-1) ?? 0) < newest - 1) {
+    problems.push(`viewer ${i}: joined at ${joinedAt}, got ${seqs(balls)}, newest was ${newest}`);
+  }
 });
 const resumed = seqs(back.balls);
 if (!inOrder([last, ...resumed]) || resumed.length < 3) problems.push(`reconnect after ${last}: got ${resumed}`);
 
 const latencies = all.flat().map((b) => b.latency).sort((a, b) => a - b);
 const percentile = (p: number) => latencies[Math.min(latencies.length - 1, Math.floor((latencies.length * p) / 100))];
-console.log(`${expected.length} balls x ${clients} viewers. Latency ms: p50 ${percentile(50)}, p95 ${percentile(95)}, p99 ${percentile(99)}, max ${latencies.at(-1)}`);
+console.log(`${Math.max(...all.map((balls) => balls.length))} balls x ${clients} viewers. Latency ms: p50 ${percentile(50)}, p95 ${percentile(95)}, p99 ${percentile(99)}, max ${latencies.at(-1)}`);
 console.log(`Reconnected after ${OFFLINE_MS / 1000} s with since=${last}: got ${resumed.join(', ')}`);
 if (percentile(99) >= 1000) problems.push('p99 latency is 1 s or more');
 

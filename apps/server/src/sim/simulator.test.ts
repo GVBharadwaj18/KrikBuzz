@@ -13,7 +13,7 @@ let sql: Sql;
 let drop: () => Promise<void>;
 const bus = new EventEmitter();
 const published: { seq: number }[] = [];
-bus.on('demo', (message) => published.push(message));
+bus.on('demo', (message) => message.type === 'ball' && published.push(message));
 
 /** Runs the simulator at full speed until `done` returns true. */
 async function simulateUntil(done: () => Promise<boolean>) {
@@ -67,11 +67,16 @@ it('survives losing its database connections with no hole in seq', async () => {
   expect(await seqs()).toEqual(upTo(await count()));
 });
 
-it('two simulators at once (a deploy overlap) still give one consistent match', async () => {
-  const target = (await count()) + 30;
+it('two simulators at once (a deploy overlap) bowl each delivery once', async () => {
+  const target = (await count()) + 100;
   const done = async () => (await count()) >= target;
-  await Promise.all([simulateUntil(done), simulateUntil(done)]);
+  await Promise.all([simulateUntil(done), simulateUntil(done), simulateUntil(done)]);
   expect(await seqs()).toEqual(upTo(await count()));
+
+  const balls = await sql<BallRow[]>`SELECT * FROM balls WHERE cycle = 1 ORDER BY seq`;
+  expect(balls.map((b) => [b.bowler, b.runs_bat, b.extras])).toEqual(
+    replayFor(1).balls.slice(0, balls.length).map((b) => [b.bowler, b.runs_bat ?? 0, b.extras ?? 0]),
+  );
 });
 
 it('loops into cycle 2, and the saved balls replay to a finished cycle 1', async () => {

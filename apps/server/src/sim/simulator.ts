@@ -1,10 +1,11 @@
 import type { EventEmitter } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { applyBall, DEMO_MATCH_ID, matchResult, newMatch, toBall, type MatchState } from '@krikbuzz/shared';
+import { applyBall, DEMO_MATCH_ID, matchResult, newMatch, nextOver, toBall, type MatchState } from '@krikbuzz/shared';
 import type { FastifyBaseLogger } from 'fastify';
 import type { ISql, Sql } from 'postgres';
 import { ballMessage, type BallRow } from '../balls.js';
 import { startCycle } from '../db/index.js';
+import { leaderboard, scoreFinishedOvers } from '../predictions.js';
 import { replayFor } from './replays.js';
 
 const MAX_BACKOFF_MS = 5000;
@@ -39,9 +40,31 @@ async function saveNextBall(tx: ISql, game: Game) {
   return { ...game, state, seq: last.seq, played: game.played + 1, last };
 }
 
+/** Tells everyone about a saved ball. Scoring runs on its own, so it can never hold up the next ball. */
+function announce(sql: Sql, bus: EventEmitter, log: FastifyBaseLogger, { state, last }: Game & { last: BallRow }) {
+  bus.emit(DEMO_MATCH_ID, ballMessage(last));
+
+  const done = matchResult(state) !== null;
+  const next = done ? null : nextOver(last);
+  const { cycle, innings, over } = last;
+  // Repeated if the over starts with a wide, which does no harm.
+  if (last.ball_in_over === 1) bus.emit(DEMO_MATCH_ID, { type: 'prediction_window', cycle, innings, over, status: 'locked' });
+  if (next && (last.ball_in_over === 1 || next.innings !== innings)) {
+    bus.emit(DEMO_MATCH_ID, { type: 'prediction_window', cycle, ...next, status: 'open' });
+  }
+
+  const overEnded = done || state.innings.length > innings || (last.legal && last.legal_balls % 6 === 0);
+  if (!overEnded) return;
+  scoreFinishedOvers(sql)
+    .then(async (scored) => {
+      if (scored) bus.emit(DEMO_MATCH_ID, { type: 'leaderboard', leaderboard: await leaderboard(sql, DEMO_MATCH_ID) });
+    })
+    .catch((err) => log.error(err, 'scoring failed: the next over end will retry it'));
+}
+
 /** Admin "next": one ball right now, even while paused or unwatched. */
-export async function bowlNow(sql: Sql, bus: EventEmitter) {
-  const { last } = await sql.begin(async (tx) => {
+export async function bowlNow(sql: Sql, bus: EventEmitter, log: FastifyBaseLogger) {
+  const game = await sql.begin(async (tx) => {
     await lockMatch(tx);
     let game = await load(tx);
     if (matchResult(game.state)) {
@@ -50,7 +73,7 @@ export async function bowlNow(sql: Sql, bus: EventEmitter) {
     }
     return saveNextBall(tx, game);
   });
-  bus.emit(DEMO_MATCH_ID, ballMessage(last));
+  announce(sql, bus, log, game);
 }
 
 type Options = { isWatching: () => boolean; breakMs?: number };
@@ -72,7 +95,8 @@ export async function runSimulator(sql: Sql, bus: EventEmitter, log: FastifyBase
       const started = Date.now();
 
       if (!game) {
-        game = await load(sql);
+        // One snapshot: a ball saved by another server between these reads would be bowled twice.
+        game = await sql.begin('isolation level repeatable read read only', load);
         // It may never have been announced here. The hub drops repeats and fills any gap before it.
         if (game.last) bus.emit(DEMO_MATCH_ID, ballMessage(game.last));
       }
@@ -97,7 +121,7 @@ export async function runSimulator(sql: Sql, bus: EventEmitter, log: FastifyBase
       }
       game = saved;
       failures = 0;
-      bus.emit(DEMO_MATCH_ID, ballMessage(saved.last));
+      announce(sql, bus, log, saved);
 
       await sleep(Math.max(0, match.sim_speed_ms - (Date.now() - started)), undefined, { signal });
     } catch (err) {

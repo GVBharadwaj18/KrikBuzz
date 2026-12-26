@@ -37,7 +37,7 @@ export function simulateRoutes(app: FastifyInstance, sql: Sql, bus: EventEmitter
       } else if (body.action === 'speed') {
         await sql`UPDATE matches SET sim_speed_ms = ${body.speed_ms} WHERE id = ${DEMO_MATCH_ID}`;
       } else if (body.action === 'next') {
-        await bowlNow(sql, bus);
+        await bowlNow(sql, bus, req.log);
       } else {
         // The cycle picks the match, so going once round the list restarts the same one.
         const [{ cycle }] = await sql`SELECT cycle FROM matches WHERE id = ${DEMO_MATCH_ID}`;
