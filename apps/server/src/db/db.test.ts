@@ -3,6 +3,7 @@ import type { Sql } from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import { migrate, seed } from './index.js';
+import { replayFor } from '../sim/replays.js';
 import { createTestDb } from './testDb.js';
 
 let sql: Sql;
@@ -23,8 +24,7 @@ describe('database', () => {
     ]);
     const [match] = await sql`SELECT * FROM matches`;
     expect(match.id).toBe('demo');
-    expect(match.team_a.players).toHaveLength(11);
-    expect(match.team_b.players).toHaveLength(11);
+    expect(match).toMatchObject({ cycle: 1, title: replayFor(1).title, team_a: replayFor(1).teams[0], team_b: replayFor(1).teams[1] });
   });
 
   it('second boot keeps match state, adds no rows, and applies a new admin password', async () => {
@@ -37,6 +37,12 @@ describe('database', () => {
     expect(users).toHaveLength(1);
     expect(users[0].role).toBe('admin');
     expect(await bcrypt.compare('second', users[0].password_hash)).toBe(true);
+  });
+
+  it('a saved match that is not a replay gives way to the next cycle', async () => {
+    await sql`UPDATE matches SET cycle = 1, title = 'India XI vs World XI'`;
+    await seed(sql, 'admin@example.com', 'second');
+    expect((await sql`SELECT cycle, title FROM matches`)[0]).toEqual({ cycle: 2, title: replayFor(2).title });
   });
 
   it('rejects a duplicate ball seq', async () => {

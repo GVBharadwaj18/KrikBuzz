@@ -1,9 +1,10 @@
-import { TEAM_A, TEAM_B, type Team } from './teams.js';
-
 // Pure T20 rules, shared by the simulator, server and client. No I/O, no clock.
 
 const MAX_LEGAL = 120;
 const MAX_WICKETS = 10;
+
+/** `players` is in batting order. Names must be unique within a team. */
+export type Team = { name: string; players: string[] };
 
 export type ExtraType = 'wd' | 'nb' | 'b' | 'lb';
 export type Wicket = { type: 'bowled' | 'caught' | 'lbw' | 'stumped' | 'run_out'; player_out: string };
@@ -61,7 +62,7 @@ function newInnings(batting: Team, bowling: Team): Innings {
   };
 }
 
-export const newMatch = (first: Team = TEAM_A, second: Team = TEAM_B): MatchState => ({ innings: [newInnings(first, second)] });
+export const newMatch = (first: Team, second: Team): MatchState => ({ innings: [newInnings(first, second)] });
 
 export const currentInnings = (state: MatchState) => state.innings[state.innings.length - 1];
 
@@ -126,7 +127,7 @@ export function applyBall(state: MatchState, ball: Ball): MatchState {
     out.bowler = credited ? ball.bowler : null;
     inn.fall_of_wickets.push({ player: out.name, runs: inn.runs, wkts: inn.wkts, overs: oversString(inn.legal_balls) });
     inn.partnership = { runs: 0, balls: 0 };
-    if (inn.wkts < MAX_WICKETS) {
+    if (!allDone(inn)) {
       const incoming = inn.batting.players[inn.batters.length];
       inn.batters.push(newBatter(incoming));
       if (inn.striker === out.name) inn.striker = incoming;
@@ -139,58 +140,24 @@ export function applyBall(state: MatchState, ball: Ball): MatchState {
   return next;
 }
 
-/** Turns an outcome into the full next ball for this state. */
-export function toBall(state: MatchState, { runs_bat = 0, extras = 0, extra_type = null, wicket = null }: Outcome): Ball {
+export type Delivery = Outcome & { bowler: string };
+
+/** Turns a delivery into the full next ball for this state. */
+export function toBall(state: MatchState, { bowler, runs_bat = 0, extras = 0, extra_type = null, wicket = null }: Delivery): Ball {
   const inn = currentInnings(state);
   const legal = extra_type !== 'wd' && extra_type !== 'nb';
-  const completedOvers = Math.floor(inn.legal_balls / 6);
   return {
     innings: state.innings.length,
-    over: completedOvers + 1,
+    over: Math.floor(inn.legal_balls / 6) + 1,
     ball_in_over: (inn.legal_balls % 6) + 1,
     legal,
     batter: inn.striker,
     non_striker: inn.non_striker,
-    // The last five in the order take turns: 4 overs each, never two in a row.
-    bowler: inn.bowling.players[6 + (completedOvers % 5)],
-    runs_bat, extras, extra_type, wicket,
+    bowler, runs_bat, extras, extra_type, wicket,
     score_runs: inn.runs + runs_bat + extras,
     score_wkts: inn.wkts + (wicket ? 1 : 0),
     legal_balls: inn.legal_balls + (legal ? 1 : 0),
   };
-}
-
-/** A realistic random next ball. `rng` returns [0, 1), so a seeded one replays the same match. */
-export function nextBall(state: MatchState, rng: () => number): Ball {
-  if (matchResult(state)) throw new Error('The match is over');
-  const inn = currentInnings(state);
-  const out = (type: Wicket['type'], player_out = inn.striker): Outcome => ({ wicket: { type, player_out } });
-  const tail = inn.batting.players.indexOf(inn.striker) >= 6 ? 2 : 1; // Bowlers get out twice as often.
-
-  // Weights, about 8 runs an over and 6 wickets an innings.
-  const outcomes: [number, Outcome][] = [
-    [33, {}],
-    [36, { runs_bat: 1 }],
-    [7, { runs_bat: 2 }],
-    [0.5, { runs_bat: 3 }],
-    [11, { runs_bat: 4 }],
-    [5, { runs_bat: 6 }],
-    [3, { extras: 1, extra_type: 'wd' }],
-    [0.2, { extras: 5, extra_type: 'wd' }],
-    [0.4, { extras: 1, extra_type: 'nb' }],
-    [0.1, { runs_bat: 4, extras: 1, extra_type: 'nb' }],
-    [0.5, { extras: 1, extra_type: 'b' }],
-    [1.2, { extras: 1, extra_type: 'lb' }],
-    [2.6 * tail, out('caught')],
-    [1.1 * tail, out('bowled')],
-    [0.6 * tail, out('lbw')],
-    [0.2 * tail, out('stumped')],
-    [0.2, out('run_out')],
-    [0.2, { ...out('run_out', inn.non_striker), runs_bat: 1 }],
-  ];
-  let pick = rng() * outcomes.reduce((sum, [weight]) => sum + weight, 0);
-  const [, outcome] = outcomes.find(([weight]) => (pick -= weight) < 0) ?? outcomes[0];
-  return toBall(state, outcome);
 }
 
 /** Display-ready card. Every number is computed here, never by the LLM. */

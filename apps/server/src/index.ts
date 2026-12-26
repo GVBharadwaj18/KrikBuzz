@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { buildApp } from './app.js';
+import { Audience } from './audience.js';
 import { connect, migrate, seed } from './db/index.js';
 import { runSimulator } from './sim/simulator.js';
 
@@ -10,15 +11,13 @@ const sql = connect(DATABASE_URL);
 await migrate(sql);
 await seed(sql, ADMIN_EMAIL, ADMIN_PASSWORD);
 
-const app = buildApp(sql);
+const bus = new EventEmitter(); // Carries every live message, one event name per match.
+const audience = new Audience();
+const app = buildApp(sql, bus, audience);
 
 app.listen({ port: Number(PORT ?? 3000), host: '0.0.0.0' }).catch((err) => {
   app.log.error(err);
   process.exit(1);
 });
 
-// Carries every live message, one event name per match. Phase 5 adds the WebSocket listeners.
-const bus = new EventEmitter();
-// Off unless asked for: a running match keeps the database awake and uses up its free hours.
-if (process.env.SIMULATOR === 'on') void runSimulator(sql, bus, app.log, new AbortController().signal);
-else app.log.info('simulator is off: set SIMULATOR=on to run the match');
+void runSimulator(sql, bus, app.log, new AbortController().signal, audience);

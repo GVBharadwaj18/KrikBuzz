@@ -1,12 +1,14 @@
 import type { FastifyInstance } from 'fastify';
 import type { Sql } from 'postgres';
+import type { Audience } from '../audience.js';
 import { ballMessage, scoreOf, type BallRow } from '../balls.js';
 
 // Over 3 hours of play. A client further behind calls again with the last seq it got.
 const MAX_BALLS = 5000;
 
-export function matchRoutes(app: FastifyInstance, sql: Sql) {
+export function matchRoutes(app: FastifyInstance, sql: Sql, audience: Audience) {
   app.get('/api/matches', async () => {
+    audience.seen();
     const rows = await sql`
       SELECT m.id, m.title, m.status, m.cycle, m.team_a ->> 'name' AS team_a, m.team_b ->> 'name' AS team_b,
              b.seq, b.innings, b.score_runs, b.score_wkts, b.legal_balls
@@ -31,6 +33,7 @@ export function matchRoutes(app: FastifyInstance, sql: Sql) {
     { schema: { querystring: { type: 'object', properties: { since: { type: 'integer', minimum: 0, maximum: 2147483647, default: 0 } } } } },
     async (req, reply) => {
       const { id } = req.params;
+      audience.seen();
       const rows = await sql<BallRow[]>`
         SELECT * FROM balls WHERE match_id = ${id} AND seq > ${req.query.since} ORDER BY seq LIMIT ${MAX_BALLS}`;
       if (!rows.length && !(await sql`SELECT 1 FROM matches WHERE id = ${id}`).length) {

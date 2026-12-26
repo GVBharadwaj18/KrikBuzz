@@ -1,11 +1,12 @@
 import { EventEmitter } from 'node:events';
-import { applyBall, matchResult, newMatch, type MatchState } from '@krikbuzz/shared';
+import { applyBall, matchResult, newMatch, toBall, type MatchState } from '@krikbuzz/shared';
 import type { Sql } from 'postgres';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { buildApp } from '../app.js';
 import type { BallRow } from '../balls.js';
 import { migrate, seed } from '../db/index.js';
 import { createTestDb } from '../db/testDb.js';
+import { REPLAYS, replayFor } from './replays.js';
 import { runSimulator } from './simulator.js';
 
 let sql: Sql;
@@ -17,7 +18,7 @@ bus.on('demo', (message) => published.push(message));
 /** Runs the simulator at full speed until `done` returns true. */
 async function simulateUntil(done: () => Promise<boolean>) {
   const stop = new AbortController();
-  const running = runSimulator(sql, bus, buildApp(sql).log, stop.signal, 10);
+  const running = runSimulator(sql, bus, buildApp(sql).log, stop.signal, { isWatching: () => true, breakMs: 10 });
   try {
     await vi.waitFor(async () => expect(await done()).toBe(true), { timeout: 20_000, interval: 20 });
   } finally {
@@ -49,7 +50,8 @@ it('saves and publishes consecutive balls, and a restart carries on from the las
   const before = await count();
   await simulateUntil(async () => (await count()) >= before + 20);
   expect(await seqs()).toEqual(upTo(await count()));
-  expect(published.map((m) => m.seq)).toEqual(await seqs());
+  // A restart announces the last ball again.
+  expect([...new Set(published.map((m) => m.seq))]).toEqual(await seqs());
 });
 
 it('survives losing its database connections with no hole in seq', async () => {
@@ -77,10 +79,19 @@ it('loops into cycle 2, and the saved balls replay to a finished cycle 1', async
   expect(await seqs()).toEqual(upTo(await count()));
 
   const balls = await sql<BallRow[]>`SELECT * FROM balls WHERE cycle = 1 ORDER BY seq`;
-  const state = balls.reduce<MatchState>(applyBall, newMatch());
-  expect(matchResult(state)).not.toBeNull();
+  const state = balls.reduce<MatchState>(applyBall, newMatch(...replayFor(1).teams));
+  expect(matchResult(state)).toBe('Kolkata Knight Riders won by 8 wickets');
   const last = balls[balls.length - 1];
   expect(state.innings[1]).toMatchObject({ runs: last.score_runs, wkts: last.score_wkts, legal_balls: last.legal_balls });
+});
+
+it('the replays end with the real scores and results', () => {
+  const played = REPLAYS.map(({ teams, balls }) => balls.reduce<MatchState>((s, b) => applyBall(s, toBall(s, b)), newMatch(...teams)));
+  expect(played.map((s) => [...s.innings.map((i) => `${i.runs}/${i.wkts}`), matchResult(s)])).toEqual([
+    ['113/10', '114/2', 'Kolkata Knight Riders won by 8 wickets'],
+    ['190/9', '184/7', 'Royal Challengers Bengaluru won by 6 runs'],
+    ['155/8', '161/5', 'Royal Challengers Bengaluru won by 5 wickets'],
+  ]);
 });
 
 it('GET /balls returns only later balls, in order', async () => {
@@ -90,7 +101,7 @@ it('GET /balls returns only later balls, in order', async () => {
   expect(all[0]).toMatchObject({ type: 'ball', seq: 1, cycle: 1, innings: 1, over: 1, ball_in_over: 1, score: { runs: expect.any(Number), overs: expect.any(String) } });
   expect((await get('/api/matches/demo/balls?since=5')).json().balls).toEqual(all.slice(5));
   expect((await get(`/api/matches/demo/balls?since=${latest}`)).json()).toEqual({ balls: [] });
-  expect((await get('/api/matches')).json().matches[0]).toMatchObject({ cycle: 2, latest_seq: latest, score: all[latest - 1].score });
+  expect((await get('/api/matches')).json().matches[0]).toMatchObject({ title: replayFor(2).title, cycle: 2, latest_seq: latest, score: all[latest - 1].score });
 });
 
 it('GET /balls rejects a bad since and an unknown match', async () => {

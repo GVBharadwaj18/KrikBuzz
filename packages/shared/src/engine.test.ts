@@ -1,15 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyBall, bucketOf, currentInnings, matchResult, newMatch, nextBall, oversString, runRate, scorecard, scorePrediction, toBall,
-  type Ball, type MatchState, type Outcome,
+  applyBall, bucketOf, currentInnings, matchResult, newMatch, oversString, runRate, scorecard, scorePrediction, toBall,
+  type Ball, type MatchState, type Outcome, type Team, type Wicket,
 } from './index.js';
 
-const play = (state: MatchState, ...outcomes: Outcome[]) => outcomes.reduce((s, o) => applyBall(s, toBall(s, o)), state);
+const team = (name: string): Team => ({ name, players: Array.from({ length: 11 }, (_, i) => `${name} ${i + 1}`) });
+
+/** The last five in the order take turns to bowl: 4 overs each, never two in a row. */
+const next = (state: MatchState, outcome: Outcome) => {
+  const inn = currentInnings(state);
+  return toBall(state, { ...outcome, bowler: inn.bowling.players[6 + (Math.floor(inn.legal_balls / 6) % 5)] });
+};
+
+const play = (state: MatchState, ...outcomes: Outcome[]) => outcomes.reduce((s, o) => applyBall(s, next(s, o)), state);
 const times = (n: number, outcome: Outcome) => Array<Outcome>(n).fill(outcome);
 const bowled = (state: MatchState) => play(state, { wicket: { type: 'bowled', player_out: currentInnings(state).striker } });
 const allOut = (state: MatchState) => Array.from({ length: 10 }).reduce<MatchState>(bowled, state);
 
-const start = newMatch();
+const start = newMatch(team('Reds'), team('Blues'));
 const { batting: first, bowling: second } = currentInnings(start);
 const [opener, partner, third] = first.players;
 
@@ -38,8 +46,8 @@ describe('overs, extras and run rate', () => {
     expect(inn).toMatchObject({ runs: 6, legal_balls: 5, extras: { wd: 1, nb: 1 } });
     expect(inn.batters[0]).toMatchObject({ runs: 4, balls: 6, fours: 1 }); // the no-ball is faced, the wide is not
     expect(inn.bowlers[0]).toMatchObject({ runs: 6, legal_balls: 5 });
-    expect(toBall(s, {})).toMatchObject({ over: 1, ball_in_over: 6, legal_balls: 6 });
-    expect(toBall(play(s, {}), {})).toMatchObject({ over: 2, ball_in_over: 1 });
+    expect(next(s, {})).toMatchObject({ over: 1, ball_in_over: 6, legal_balls: 6 });
+    expect(next(play(s, {}), {})).toMatchObject({ over: 2, ball_in_over: 1 });
   });
 
   it('byes and leg byes are legal and not charged to batter or bowler', () => {
@@ -84,10 +92,6 @@ describe('wickets', () => {
   });
 });
 
-it('teams have 11 differently named players, since the engine looks players up by name', () => {
-  for (const team of [first, second]) expect(new Set(team.players).size).toBe(11);
-});
-
 describe('innings and result', () => {
   it('ends at 10 wickets', () => {
     const s = allOut(start);
@@ -95,6 +99,12 @@ describe('innings and result', () => {
     expect(s.innings[0]).toMatchObject({ wkts: 10, legal_balls: 10 });
     expect(s.innings[0].batters).toHaveLength(11);
     expect(currentInnings(s).batting).toEqual(s.innings[0].bowling);
+  });
+
+  it('a wicket on the last ball of the innings brings nobody in', () => {
+    const s = bowled(play(start, ...times(119, {})));
+    expect(s.innings).toHaveLength(2);
+    expect(s.innings[0].batters).toHaveLength(2);
   });
 
   it('ends at 20 overs', () => {
@@ -111,7 +121,6 @@ describe('innings and result', () => {
     expect(matchResult(won)).toBe(`${second.name} won by 10 wickets`);
     expect(scorecard(won).required_rate).toBeNull();
     expect(() => play(won, {})).toThrow();
-    expect(() => nextBall(won, Math.random)).toThrow();
   });
 
   it('handles a defended total and a tie', () => {
@@ -129,7 +138,7 @@ describe('applyBall', () => {
   });
 
   it('refuses the same ball twice when it does not fit the state', () => {
-    const single = toBall(start, { runs_bat: 1 });
+    const single = next(start, { runs_bat: 1 });
     expect(() => applyBall(applyBall(start, single), single)).toThrow(/does not follow/);
   });
 });
@@ -148,11 +157,43 @@ describe('predictions', () => {
   });
 });
 
+/** A realistic random next ball. `rng` returns [0, 1), so a seeded one replays the same match. */
+function nextBall(state: MatchState, rng: () => number): Ball {
+  const inn = currentInnings(state);
+  const out = (type: Wicket['type'], player_out = inn.striker): Outcome => ({ wicket: { type, player_out } });
+  const tail = inn.batting.players.indexOf(inn.striker) >= 6 ? 2 : 1; // Bowlers get out twice as often.
+
+  // Weights, about 8 runs an over and 6 wickets an innings.
+  const outcomes: [number, Outcome][] = [
+    [33, {}],
+    [36, { runs_bat: 1 }],
+    [7, { runs_bat: 2 }],
+    [0.5, { runs_bat: 3 }],
+    [11, { runs_bat: 4 }],
+    [5, { runs_bat: 6 }],
+    [3, { extras: 1, extra_type: 'wd' }],
+    [0.2, { extras: 5, extra_type: 'wd' }],
+    [0.4, { extras: 1, extra_type: 'nb' }],
+    [0.1, { runs_bat: 4, extras: 1, extra_type: 'nb' }],
+    [0.5, { extras: 1, extra_type: 'b' }],
+    [1.2, { extras: 1, extra_type: 'lb' }],
+    [2.6 * tail, out('caught')],
+    [1.1 * tail, out('bowled')],
+    [0.6 * tail, out('lbw')],
+    [0.2 * tail, out('stumped')],
+    [0.2, out('run_out')],
+    [0.2, { ...out('run_out', inn.non_striker), runs_bat: 1 }],
+  ];
+  let pick = rng() * outcomes.reduce((sum, [weight]) => sum + weight, 0);
+  const [, outcome] = outcomes.find(([weight]) => (pick -= weight) < 0) ?? outcomes[0];
+  return next(state, outcome);
+}
+
 describe('whole simulated matches', () => {
   const simulate = (seed: number) => {
     const rng = seeded(seed);
     const balls: Ball[] = [];
-    let state = newMatch();
+    let state = start;
     while (!matchResult(state)) {
       const ball = nextBall(state, rng);
       state = applyBall(state, ball);

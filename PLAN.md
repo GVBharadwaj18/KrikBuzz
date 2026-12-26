@@ -62,7 +62,7 @@ This is a hackathon build: a real-time cricket match centre. Submissions close S
 - *Over-end scoring job fails:* scoring is idempotent (`WHERE points IS NULL`), and each over end also re-scores any unscored completed over, so a missed run is picked up by the next one.
 - *Late commentary:* it is keyed by `seq`, so it attaches to the right ball whenever it arrives.
 
-**Demo match loop:** match id `demo`, a T20 between two fictional XIs. Innings 1 → innings 2 → result → 20 s break → new **cycle** (`matches.cycle++`). `seq` keeps increasing forever across cycles (never reset), and balls carry `cycle` and `innings`. The scoreboard shows the current cycle.
+**Demo match loop:** match id `demo` replays three real IPL finals (2024, 2025, 2026) ball by ball, from Cricsheet data. Innings 1 → innings 2 → result → 20 s break → next **cycle** (`matches.cycle++`) with the next final, then round again. It plays only while someone is watching (a WebSocket open, or a REST poll in the last minute), so an idle site lets Neon sleep. `seq` keeps increasing forever across cycles (never reset), and balls carry `cycle` and `innings`.
 
 **Simulator leadership (G1):** a Redis `SET sim:demo:leader <instanceId> NX PX 10000`, renewed every 3 s. The holder runs the simulator. If it dies, the other instance takes over within about 10 s and resumes from the last DB seq. Without Redis (local dev) it falls back to an in-process bus.
 
@@ -218,8 +218,7 @@ The web build is served statically by the Fastify server (one origin, so no CORS
 ### Phase 3: Cricket engine (pure, no I/O)
 - **Build:** in `packages/shared/engine.ts`:
   - `applyBall(state, ball)`, `scorecard(state)`, `oversString`, `runRate`, `bucketOf(runs)` and `scorePrediction(pred, actual)`.
-  - Fictional XIs.
-  - A seeded `nextBall(state, rng)` that generates realistic outcomes.
+  - `toBall(state, delivery)`, which turns a recorded delivery into a full ball. (Random matches are now only a test generator.)
 - **Gate:** unit tests cover:
   - [ ] Wides and no-balls don't count as legal balls; overs read `0.6 → 1.0`; run rate is right.
   - [ ] Strike rotates on odd runs and at the end of the over; a wicket brings in the next batter; the innings ends at 10 wickets or 20 overs; a chase ends when the target is passed.
@@ -345,7 +344,6 @@ The web build is served statically by the Fastify server (one origin, so no CORS
 
 ### Phase 13: Hardening, docs, submit
 - **Build:**
-  - Set `SIMULATOR=on` in Render before testing production and leave it on for grading (off until then to save Neon hours).
   - Full contract and failure test pass against production.
   - README (setup, env, test logins, feature status, load-test numbers, AI usage log).
   - ARCHITECTURE.md (diagram, data model, trade-offs, 100k answer).

@@ -1,15 +1,21 @@
 {
   "name": "krikbuzz",
   "private": true,
-  "workspaces": ["apps/*", "packages/*"],
-  "engines": { "node": "22.x" },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
     "dev": "npm run dev -w @krikbuzz/server",
     "dev:web": "npm run dev -w @krikbuzz/web",
     "build": "npm run build -w @krikbuzz/web",
     "start": "npm run start -w @krikbuzz/server",
     "test": "vitest run",
-    "typecheck": "npm run typecheck --workspaces --if-present"
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "loadtest": "tsx apps/server/scripts/loadtest.ts"
   },
   "devDependencies": {
     "typescript": "^5.7.0",
