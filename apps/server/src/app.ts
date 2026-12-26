@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import fastifyStatic from '@fastify/static';
 import Fastify from 'fastify';
 import type { Sql } from 'postgres';
+import { matchRoutes } from './routes/matches.js';
 
 // Built separately from listen() so tests can drive it with app.inject().
 export function buildApp(sql: Sql) {
@@ -18,6 +19,8 @@ export function buildApp(sql: Sql) {
     }
     return { status: 'ok' };
   });
+
+  matchRoutes(app, sql);
 
   // Web build, same origin as the API. Absent in dev, where Vite serves the UI.
   app.register(fastifyStatic, { root: fileURLToPath(new URL('../../web/dist', import.meta.url)) });

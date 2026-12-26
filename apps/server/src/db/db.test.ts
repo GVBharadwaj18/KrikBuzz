@@ -2,27 +2,18 @@ import bcrypt from 'bcryptjs';
 import type { Sql } from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
-import { connect, migrate, seed } from './index.js';
+import { migrate, seed } from './index.js';
+import { createTestDb } from './testDb.js';
 
-// Always the local/CI Postgres, never DATABASE_URL, and in a throwaway database.
-const LOCAL = 'postgres://krikbuzz:krikbuzz@localhost:5433/krikbuzz';
-const name = `test_${process.pid}_${Date.now()}`;
-const server = connect(LOCAL);
 let sql: Sql;
+let drop: () => Promise<void>;
 
 beforeAll(async () => {
-  await server`CREATE DATABASE ${server(name)}`;
-  // Neon-style URL: connecting at all proves channel_binding is handled.
-  sql = connect(`${LOCAL.replace(/krikbuzz$/, name)}?channel_binding=require`);
+  ({ sql, drop } = await createTestDb());
   await Promise.all([migrate(sql), migrate(sql)]); // two instances booting together
   await seed(sql, 'Admin@Example.com', 'first');
 });
-
-afterAll(async () => {
-  await sql?.end();
-  await server`DROP DATABASE IF EXISTS ${server(name)}`;
-  await server.end();
-});
+afterAll(() => drop());
 
 describe('database', () => {
   it('creates the tables and seeds the demo match', async () => {
