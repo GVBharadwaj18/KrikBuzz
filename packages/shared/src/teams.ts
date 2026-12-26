@@ -1,5 +1,7 @@
-// Fictional XIs, in batting order.
-export const TEAM_A = {
+export type Team = { name: string; short: string; players: string[] };
+
+// In batting order. The last five also bowl. The players are real, the matches are simulated.
+export const TEAM_A: Team = {
   name: 'India XI',
   short: 'IND',
   players: [
@@ -8,7 +10,7 @@ export const TEAM_A = {
   ],
 };
 
-export const TEAM_B = {
+export const TEAM_B: Team = {
   name: 'World XI',
   short: 'WRL',
   players: [
