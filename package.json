@@ -2,7 +2,7 @@
   "name": "krikbuzz",
   "private": true,
   "workspaces": ["apps/*", "packages/*"],
-  "engines": { "node": ">=22" },
+  "engines": { "node": "22.x" },
   "scripts": {
     "dev": "npm run dev -w @krikbuzz/server",
     "dev:web": "npm run dev -w @krikbuzz/web",

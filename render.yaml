@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: krikbuzz
+    runtime: node
+    plan: free # sleeps after ~15 min idle: an external pinger must hit /api/health
+    region: singapore
+    branch: main
+    autoDeployTrigger: checksPass
+    # Vite is a devDependency, which npm skips when NODE_ENV=production.
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: JWT_SECRET
+        generateValue: true
+      # sync: false = Render asks for the value once, when the Blueprint is created.
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false

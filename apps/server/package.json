@@ -9,6 +9,7 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
+    "@fastify/static": "^11.0.0",
     "@krikbuzz/shared": "*",
     "fastify": "^5.2.0",
     "tsx": "^4.19.0"

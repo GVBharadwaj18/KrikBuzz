@@ -3,7 +3,7 @@
 ## Context
 This is a hackathon build: a real-time cricket match centre. Submissions close Sun 27 Dec, 11:59 PM IST, about 2 days and 4 hours from now. The repo is empty (greenfield). The graders run automated contract tests against fixed endpoints, a load test (50 WS clients, every ball within 1 s), and a walkthrough with three questions: reconnect replay, how the AI is kept from inventing stats, and what breaks at 100k fans. The goal is to score full marks on every mandatory item, then G1 and G2, plus all three bonuses (PWA offline, wicket push, voice ask).
 
-**Decisions made:** TypeScript monorepo (React+Vite PWA, Node+Fastify, native `ws`) · Postgres (Neon) + Redis (Upstash) · backend on Render/Railway as an always-on paid starter (free tiers sleep and would kill the live match) · Groq LLM · all 3 bonuses.
+**Decisions made:** TypeScript monorepo (React+Vite PWA, Node+Fastify, native `ws`) · Postgres (Neon) + Redis (Upstash) · backend on Render free, kept awake by an external pinger (it sleeps when idle, which would stop the live match) · Groq LLM · all 3 bonuses.
 
 ---
 
@@ -327,12 +327,12 @@ The web build is served statically by the Fastify server (one origin, so no CORS
   - A Redis bus implementation (same interface as the in-process bus).
   - The simulator leader lock.
   - Rate-limit and leaderboard cache moved to Redis.
-  - Render set to 2 instances.
+  - Two local instances behind shared Redis (Render free allows only one; upgrade the plan to run 2 live).
 - **Gate:**
   - [ ] Two local instances on different ports: a client on each gets identical seq streams.
   - [ ] Only one instance runs the simulator; killing it makes the other take over within about 10 s with no seq gap.
   - [ ] Chat sent through instance A reaches clients on B, and the rate limit holds across both.
-  - [ ] The production load test still passes with 2 instances.
+  - [ ] The load test still passes with 2 instances.
 - **If broken, check:** Redis subscriber vs publisher connections (they must be separate), lock TTL and renewal, Upstash TLS URL.
 
 ### Phase 12: Bonuses
