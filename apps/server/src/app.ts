@@ -7,6 +7,7 @@ import Fastify from 'fastify';
 import type { Sql } from 'postgres';
 import { Audience } from './audience.js';
 import { authRoutes } from './routes/auth.js';
+import { chatRoutes } from './routes/chat.js';
 import { matchRoutes } from './routes/matches.js';
 import { predictionRoutes } from './routes/predictions.js';
 import { simulateRoutes } from './routes/simulate.js';
@@ -17,6 +18,12 @@ type Options = { jwtSecret: string; bus?: EventEmitter; audience?: Audience };
 // Built separately from listen() so tests can drive it with app.inject().
 export function buildApp(sql: Sql, { jwtSecret, bus = new EventEmitter(), audience = new Audience() }: Options) {
   const app = Fastify({ logger: process.env.NODE_ENV !== 'test' });
+
+  // Postgres text cannot hold a NUL character. That is the sender's mistake, not a server error.
+  app.setErrorHandler<Error & { code?: string }>((err, _req, reply) => {
+    if (err.code === '22021') return reply.code(400).send({ error: 'Text contains an invalid character' });
+    return reply.send(err);
+  });
 
   app.get<{ Querystring: { deep?: string } }>('/api/health', async (req, reply) => {
     if (req.query.deep === '1') {
@@ -35,6 +42,7 @@ export function buildApp(sql: Sql, { jwtSecret, bus = new EventEmitter(), audien
   app.register(authRoutes, { sql }); // Registered, so it loads after the rate limiter it needs.
   matchRoutes(app, sql, audience);
   predictionRoutes(app, sql);
+  chatRoutes(app, sql, bus);
   simulateRoutes(app, sql, bus);
   attachHub(app, sql, bus, audience);
 
