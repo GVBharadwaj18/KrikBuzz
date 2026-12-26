@@ -20,7 +20,7 @@ const stop = new AbortController();
 const count = async () => (await sql`SELECT count(*)::int AS n FROM balls`)[0].n as number;
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 const startServer = async (bus: EventEmitter, audience: Audience) => {
-  const server = buildApp(sql, bus, audience);
+  const server = buildApp(sql, { jwtSecret: 'test', bus, audience });
   await server.listen({ port: 0 });
   return server;
 };

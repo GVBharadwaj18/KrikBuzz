@@ -10,7 +10,7 @@ export function matchRoutes(app: FastifyInstance, sql: Sql, audience: Audience) 
   app.get('/api/matches', async () => {
     audience.seen();
     const rows = await sql`
-      SELECT m.id, m.title, m.status, m.cycle, m.team_a ->> 'name' AS team_a, m.team_b ->> 'name' AS team_b,
+      SELECT m.id, m.title, m.status, m.paused, m.cycle, m.team_a ->> 'name' AS team_a, m.team_b ->> 'name' AS team_b,
              b.seq, b.innings, b.score_runs, b.score_wkts, b.legal_balls
       FROM matches m
       LEFT JOIN LATERAL (

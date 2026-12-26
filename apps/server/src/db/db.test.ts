@@ -32,7 +32,7 @@ describe('database', () => {
     await migrate(sql);
     await seed(sql, 'admin@example.com', 'second');
     expect((await sql`SELECT cycle FROM matches`).map((m) => m.cycle)).toEqual([7]);
-    expect(await sql`SELECT * FROM migrations`).toHaveLength(1);
+    expect(await sql`SELECT * FROM migrations`).toHaveLength(2);
     const users = await sql`SELECT * FROM users`;
     expect(users).toHaveLength(1);
     expect(users[0].role).toBe('admin');
@@ -62,7 +62,7 @@ describe('database', () => {
   });
 
   it('?deep=1 pings the database', async () => {
-    const res = await buildApp(sql).inject({ method: 'GET', url: '/api/health?deep=1' });
+    const res = await buildApp(sql, { jwtSecret: 'test' }).inject({ method: 'GET', url: '/api/health?deep=1' });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ status: 'ok' });
   });

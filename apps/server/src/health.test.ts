@@ -4,7 +4,7 @@ import { connect } from './db/index.js';
 
 describe('GET /api/health', () => {
   // Nothing listens on port 1, so this also proves the plain check never touches the database.
-  const app = buildApp(connect('postgres://localhost:1/none'));
+  const app = buildApp(connect('postgres://localhost:1/none'), { jwtSecret: 'test' });
 
   it('returns { status: "ok" }', async () => {
     const res = await app.inject({ method: 'GET', url: '/api/health' });

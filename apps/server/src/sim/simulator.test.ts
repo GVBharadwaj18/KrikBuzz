@@ -18,7 +18,7 @@ bus.on('demo', (message) => published.push(message));
 /** Runs the simulator at full speed until `done` returns true. */
 async function simulateUntil(done: () => Promise<boolean>) {
   const stop = new AbortController();
-  const running = runSimulator(sql, bus, buildApp(sql).log, stop.signal, { isWatching: () => true, breakMs: 10 });
+  const running = runSimulator(sql, bus, buildApp(sql, { jwtSecret: 'test' }).log, stop.signal, { isWatching: () => true, breakMs: 10 });
   try {
     await vi.waitFor(async () => expect(await done()).toBe(true), { timeout: 20_000, interval: 20 });
   } finally {
@@ -30,7 +30,7 @@ async function simulateUntil(done: () => Promise<boolean>) {
 const count = async () => (await sql`SELECT count(*)::int AS n FROM balls`)[0].n as number;
 const seqs = async () => (await sql`SELECT seq FROM balls ORDER BY seq`).map((r) => r.seq);
 const upTo = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
-const get = (url: string) => buildApp(sql).inject({ method: 'GET', url });
+const get = (url: string) => buildApp(sql, { jwtSecret: 'test' }).inject({ method: 'GET', url });
 
 beforeAll(async () => {
   ({ sql, drop } = await createTestDb());

@@ -1,7 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { DEMO_MATCH_ID } from '@krikbuzz/shared';
 import bcrypt from 'bcryptjs';
-import postgres, { type Sql } from 'postgres';
+import postgres, { type ISql, type Sql } from 'postgres';
 import { replayFor } from '../sim/replays.js';
 
 const MIGRATIONS = new URL('./migrations/', import.meta.url);
@@ -28,11 +28,11 @@ export async function migrate(sql: Sql) {
 }
 
 /** Moves on to the next match. The cycle check stops two servers (during a deploy) from skipping one. */
-export async function startCycle(sql: Sql, current: number) {
-  const { title, teams } = replayFor(current + 1);
+export async function startCycle(sql: ISql, current: number, next = current + 1) {
+  const { title, teams } = replayFor(next);
   await sql`
     UPDATE matches
-    SET cycle = cycle + 1, status = 'live', title = ${title}, team_a = ${sql.json(teams[0])}, team_b = ${sql.json(teams[1])}
+    SET cycle = ${next}, status = 'live', title = ${title}, team_a = ${sql.json(teams[0])}, team_b = ${sql.json(teams[1])}
     WHERE id = ${DEMO_MATCH_ID} AND cycle = ${current}`;
 }
 

@@ -2,22 +2,55 @@ import type { EventEmitter } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { applyBall, DEMO_MATCH_ID, matchResult, newMatch, toBall, type MatchState } from '@krikbuzz/shared';
 import type { FastifyBaseLogger } from 'fastify';
-import type { Sql } from 'postgres';
+import type { ISql, Sql } from 'postgres';
 import { ballMessage, type BallRow } from '../balls.js';
 import { startCycle } from '../db/index.js';
 import { replayFor } from './replays.js';
 
 const MAX_BACKOFF_MS = 5000;
 const IDLE_CHECK_MS = 250;
+const PAUSED_CHECK_MS = 1000;
 
 /** Rebuilds the match from its saved balls, so a restart carries on where it stopped. */
-async function load(sql: Sql) {
+async function load(sql: ISql) {
   const [match] = await sql`SELECT * FROM matches WHERE id = ${DEMO_MATCH_ID}`;
   const balls = await sql<BallRow[]>`SELECT * FROM balls WHERE match_id = ${match.id} AND cycle = ${match.cycle} ORDER BY seq`;
   // seq never resets, so it counts across cycles.
   const [{ seq }] = await sql`SELECT coalesce(max(seq), 0) AS seq FROM balls WHERE match_id = ${match.id}`;
   const state: MatchState = balls.reduce(applyBall, newMatch(match.team_a, match.team_b));
-  return { cycle: match.cycle as number, speedMs: match.sim_speed_ms as number, seq: seq as number, played: balls.length, last: balls.at(-1), state };
+  return { cycle: match.cycle as number, seq: seq as number, played: balls.length, last: balls.at(-1), state };
+}
+
+type Game = Awaited<ReturnType<typeof load>>;
+
+/**
+ * Locks the match until the transaction ends, so once a pause or reset has been answered no ball from
+ * before it can still be saved. Weaker than FOR UPDATE, which would block predictions and chat.
+ */
+const lockMatch = async (tx: ISql) =>
+  (await tx`SELECT paused, cycle, sim_speed_ms FROM matches WHERE id = ${DEMO_MATCH_ID} FOR NO KEY UPDATE`)[0];
+
+async function saveNextBall(tx: ISql, game: Game) {
+  const ball = toBall(game.state, replayFor(game.cycle).balls[game.played]);
+  const state = applyBall(game.state, ball);
+  const row = { ...ball, wicket: ball.wicket && tx.json(ball.wicket), match_id: DEMO_MATCH_ID, seq: game.seq + 1, cycle: game.cycle };
+  const [last] = await tx<BallRow[]>`INSERT INTO balls ${tx(row)} RETURNING *`;
+  if (matchResult(state)) await tx`UPDATE matches SET status = 'completed' WHERE id = ${DEMO_MATCH_ID}`;
+  return { ...game, state, seq: last.seq, played: game.played + 1, last };
+}
+
+/** Admin "next": one ball right now, even while paused or unwatched. */
+export async function bowlNow(sql: Sql, bus: EventEmitter) {
+  const { last } = await sql.begin(async (tx) => {
+    await lockMatch(tx);
+    let game = await load(tx);
+    if (matchResult(game.state)) {
+      await startCycle(tx, game.cycle);
+      game = await load(tx);
+    }
+    return saveNextBall(tx, game);
+  });
+  bus.emit(DEMO_MATCH_ID, ballMessage(last));
 }
 
 type Options = { isWatching: () => boolean; breakMs?: number };
@@ -27,7 +60,7 @@ type Options = { isWatching: () => boolean; breakMs?: number };
  * loop, so the next ball is never worked out until this one is saved, and `seq` cannot have a hole.
  */
 export async function runSimulator(sql: Sql, bus: EventEmitter, log: FastifyBaseLogger, signal: AbortSignal, { isWatching, breakMs = 20_000 }: Options) {
-  let game: Awaited<ReturnType<typeof load>> | null = null;
+  let game: Game | null = null;
   let failures = 0;
 
   while (!signal.aborted) {
@@ -51,19 +84,22 @@ export async function runSimulator(sql: Sql, bus: EventEmitter, log: FastifyBase
         continue;
       }
 
-      const ball = toBall(game.state, replayFor(game.cycle).balls[game.played]);
-      const state = applyBall(game.state, ball);
-      const row = { ...ball, wicket: ball.wicket && sql.json(ball.wicket), match_id: DEMO_MATCH_ID, seq: game.seq + 1, cycle: game.cycle };
-      const saved: BallRow = await sql.begin(async (tx) => {
-        const [inserted] = await tx<BallRow[]>`INSERT INTO balls ${tx(row)} RETURNING *`;
-        if (matchResult(state)) await tx`UPDATE matches SET status = 'completed' WHERE id = ${DEMO_MATCH_ID}`;
-        return inserted;
+      const current: Game = game;
+      const { match, saved } = await sql.begin(async (tx) => {
+        const match = await lockMatch(tx);
+        const canBowl = !match.paused && match.cycle === current.cycle;
+        return { match, saved: canBowl ? await saveNextBall(tx, current) : null };
       });
-      game = { ...game, state, seq: saved.seq, played: game.played + 1 };
+      if (!saved) {
+        game = null; // Paused or reset: look again from the saved state.
+        if (match.paused) await sleep(PAUSED_CHECK_MS, undefined, { signal });
+        continue;
+      }
+      game = saved;
       failures = 0;
-      bus.emit(DEMO_MATCH_ID, ballMessage(saved));
+      bus.emit(DEMO_MATCH_ID, ballMessage(saved.last));
 
-      await sleep(Math.max(0, game.speedMs - (Date.now() - started)), undefined, { signal });
+      await sleep(Math.max(0, match.sim_speed_ms - (Date.now() - started)), undefined, { signal });
     } catch (err) {
       if (signal.aborted) return;
       log.error(err, 'simulator: retrying from the last saved ball');
