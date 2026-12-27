@@ -132,6 +132,21 @@ it('sends a returning viewer recent balls with their commentary', async () => {
   await server.close();
 });
 
+it('ends a connection after two hours, so a forgotten one cannot keep the match playing', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const viewer = connect('matchId=demo');
+    const closed = new Promise((resolve) => viewer.ws.once('close', resolve));
+    await new Promise((resolve) => viewer.ws.once('message', resolve));
+    vi.advanceTimersByTime(2 * 60 * 60_000 - 1000);
+    expect(viewer.ws.readyState).toBe(WebSocket.OPEN);
+    vi.advanceTimersByTime(1000);
+    expect(await closed).toBe(1001);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('refuses an unknown match, a bad `since` and other paths', async () => {
   const status = (query: string) =>
     new Promise((resolve) => connect(query).ws.on('unexpected-response', (_req, res) => resolve(res.statusCode)).on('error', () => {}));

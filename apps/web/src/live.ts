@@ -9,7 +9,8 @@ export type ChatMessage = { id: number; userId: string; name: string; text: stri
 export type Leader = { userId: string; name: string; points: number; rank: number };
 
 export type View = {
-  connection: 'connecting' | 'live' | 'lost';
+  /** 'away': let go on purpose, because nobody is looking. */
+  connection: 'connecting' | 'live' | 'lost' | 'away';
   /** Balls being caught up on after a drop. Stays up for a moment, so it can be read. */
   behind: number;
   match: Match | null;
@@ -177,9 +178,16 @@ export function followMatch(origin: string) {
       }
     },
     /** The device knows it is offline, long before the socket would notice. */
-    offline: lost,
+    offline: () => view.connection !== 'away' && lost(),
+    /** Nobody is looking at this page. The match only plays while watched, so let go of it. */
+    leave() {
+      stop();
+      set({ connection: 'away' });
+    },
+    /** Someone is here again: catch up, if the page had let go. */
+    comeBack: () => view.connection === 'away' && void connect(),
     /** The device is awake or online again: do not wait for the next retry. */
-    wake: () => view.connection !== 'live' && void connect(),
+    wake: () => view.connection !== 'live' && view.connection !== 'away' && void connect(),
     addChat,
     stop,
   };

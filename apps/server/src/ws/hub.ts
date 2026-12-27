@@ -10,6 +10,8 @@ const RING_SIZE = 500; // About 20 minutes of balls: reconnects this recent neve
 const PAGE_SIZE = 1000;
 const MAX_BUFFERED_BYTES = 1024 * 1024;
 const HEARTBEAT_MS = 25_000;
+// A connection somebody forgot would keep the match playing for days. A page in use reconnects by itself, missing nothing.
+const MAX_CONNECTION_MS = 2 * 60 * 60_000;
 const MAX_SEQ = 2147483647; // Postgres integer limit.
 
 /** `seq` is set for balls only. Other messages have no order to keep. */
@@ -117,9 +119,11 @@ export function attachHub(app: FastifyInstance, sql: Sql, bus: EventEmitter, aud
       const client: Client = { ws, lastSeq: 0, queue: [], alive: true };
       clients.add(client);
       audience.join();
+      const expiry = setTimeout(() => ws.close(1001, 'Please reconnect'), MAX_CONNECTION_MS);
       ws.on('error', (err) => app.log.warn(err, 'websocket error'));
       ws.on('pong', () => (client.alive = true));
       ws.on('close', () => {
+        clearTimeout(expiry);
         clients.delete(client);
         audience.leave();
       });

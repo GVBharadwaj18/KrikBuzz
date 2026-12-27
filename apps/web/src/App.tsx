@@ -25,7 +25,7 @@ function Pill({ connection, behind }: View) {
         : ['live', 'Connected']
       : connection === 'lost'
         ? ['lost', 'Reconnecting…']
-        : ['busy', 'Connecting…'];
+        : ['busy', connection === 'away' ? 'Paused' : 'Connecting…'];
   return <span className={`pill ${kind}`} role="status">{text}</span>;
 }
 
@@ -47,6 +47,27 @@ function Announcer({ balls, state, behind, connection, milestone }: View & { mil
   return <div className="sr-only" aria-live="assertive">{said}</div>;
 }
 
+// A forgotten page would keep the match playing, and use up the free database hours for everyone.
+const HIDDEN_MS = 10 * 60_000;
+const UNTOUCHED_MS = 60 * 60_000; // Six matches without a touch.
+
+/** Lets go of the match when nobody is looking, and catches up as soon as someone is. Returns the clean-up. */
+function followOnlyWhileWatched() {
+  let timer: ReturnType<typeof setTimeout>;
+  const seen = () => {
+    clearTimeout(timer);
+    timer = setTimeout(live.leave, document.hidden ? HIDDEN_MS : UNTOUCHED_MS);
+    if (!document.hidden) live.comeBack();
+  };
+  const events = ['visibilitychange', 'pointerdown', 'keydown', 'scroll'];
+  for (const event of events) document.addEventListener(event, seen, { passive: true });
+  seen();
+  return () => {
+    clearTimeout(timer);
+    for (const event of events) document.removeEventListener(event, seen);
+  };
+}
+
 const SAVE_MS = 5000;
 const GRACE_MS = 3000;
 
@@ -60,6 +81,7 @@ function OfflineBanner({ connection, balls }: View) {
     return () => clearTimeout(timer);
   }, [live]);
   const last = balls.at(-1);
+  if (connection === 'away') return <p className="offline" role="status">Paused while you were away. Tap or press any key to catch up.</p>;
   if (live || !late || !last) return null;
   return <p className="offline" role="status">You are offline. Showing the last known score, as of {oversString(last.legal_balls)} overs.</p>;
 }
@@ -93,6 +115,7 @@ export function App() {
   useEffect(() => {
     loadSaved().then((saved) => saved && live.restore(saved), () => {});
     live.connect();
+    const stopWatching = followOnlyWhileWatched();
     const onVisible = () => document.visibilityState === 'visible' && live.wake();
     window.addEventListener('offline', live.offline);
     window.addEventListener('online', live.wake);
@@ -101,6 +124,7 @@ export function App() {
       window.removeEventListener('offline', live.offline);
       window.removeEventListener('online', live.wake);
       document.removeEventListener('visibilitychange', onVisible);
+      stopWatching();
       live.stop();
     };
   }, []);
@@ -150,7 +174,7 @@ export function App() {
           <div ref={board}><Scoreboard match={match} state={state} balls={view.balls} milestone={milestone} picks={picks.filter((p) => p.cycle === match.cycle)} /></div>
           <nav className="tabs" aria-label="Sections">
             {TABS.map(([name, label]) => (
-              <button key={name} aria-current={tab === name ? 'true' : undefined} onClick={() => show(name)}>{label}</button>
+              <button key={name} className={`${name}-tab`} aria-current={tab === name ? 'true' : undefined} onClick={() => show(name)}>{label}</button>
             ))}
           </nav>
           <div className="columns" id="sections" data-tab={tab}>

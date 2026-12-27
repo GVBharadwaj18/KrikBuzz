@@ -38,7 +38,7 @@ export function Chat({ live, messages, session, shown }: { live: Live; messages:
   }
 
   return (
-    <section className="panel" id="chat">
+    <section className="panel tinted" id="chat">
       <h2>Fan chat</h2>
       {messages === null && <p className="empty">Loading…</p>}
       {messages?.length === 0 && <p className="empty">Quiet in the stands. Say something.</p>}

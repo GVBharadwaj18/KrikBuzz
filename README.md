@@ -64,7 +64,7 @@ To deploy, [render.yaml](render.yaml) describes the service on Render. The live 
 ## Test it
 
 ```sh
-npm test                 # 153 tests. Needs docker compose up
+npm test                 # 155 tests. Needs docker compose up
 npm run typecheck
 npm run contract -- --url http://localhost:3000                    # the required API, from outside
 npm run loadtest -- --url ws://localhost:3000/ws --clients 300     # every ball, in order, on time

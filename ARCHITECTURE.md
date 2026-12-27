@@ -145,7 +145,7 @@ If one is missing, the server asks the AI live, with a short time limit, and fal
 | Choice | Why | What it costs |
 |---|---|---|
 | Real finals replayed, not random balls | Believable cricket, and scores can be checked against real scorecards | Someone who knows the match knows the result |
-| The match plays only while someone is watching, and for 5 minutes after | Free database hours last until judging ends | An unwatched match stands still. It starts again as soon as someone connects |
+| The match plays only while someone is watching, and for 5 minutes after | Free database hours last until judging ends | An unwatched match stands still. It starts again as soon as someone connects. A page lets go after 10 minutes in the background or an hour untouched, and the server ends any connection after 2 hours; a page in use reconnects and misses nothing |
 | Commentary written ahead of time | No daily limit can stop it, and every line was checked | It cannot react to the crowd or the chat |
 | If the AI is down, chat goes through the word filter alone | A provider's outage should not close the chat | Cleverly worded abuse can get through meanwhile |
 | Login tokens (JWT) with no list of cancelled ones | No database lookup on every request | A stolen token works until it expires, at most 12 hours |

@@ -102,7 +102,7 @@ export function Leaderboard({ rows, me }: { rows: Leader[] | null; me?: string }
       <ol className="leaders">
         {shown.map((row) => (
           <li key={row.userId} className={row.userId === me ? 'me' : undefined}>
-            <span className="num">{row.rank}</span>
+            <span className={row.rank <= 3 && row.points > 0 ? `num medal m${row.rank}` : 'num'}>{row.rank}</span>
             <span className="name">{row.name}{row.userId === me && ' (you)'}</span>
             <span className="num">{row.points} pts</span>
           </li>

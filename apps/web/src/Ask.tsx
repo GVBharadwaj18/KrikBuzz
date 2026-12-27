@@ -65,11 +65,11 @@ export function Ask({ url }: { url: string }) {
   }
 
   return (
-    <section className="panel" id="ask">
+    <section className="panel tinted" id="ask">
       <h2>Ask the match</h2>
       <form className="line" onSubmit={(event: FormEvent) => { event.preventDefault(); void ask(question); }}>
         <label className="sr-only" htmlFor="question">Your question about this match</label>
-        <input id="question" value={question} onChange={(e) => setQuestion(e.target.value)} maxLength={300} placeholder="Ask about this match" autoComplete="off" />
+        <input id="question" value={question} onChange={(e) => setQuestion(e.target.value)} maxLength={300} placeholder="Ask a question" autoComplete="off" />
         {Recognition && (
           <button type="button" className="quiet" aria-pressed={listening} disabled={busy} onClick={listen}>
             {listening ? 'Listening…' : 'Speak'}

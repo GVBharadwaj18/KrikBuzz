@@ -87,6 +87,31 @@ it('has every ball, every line of commentary and the right score after any numbe
   for (const page of pages) page.stop();
 }, 40_000);
 
+it('lets go while nobody is looking, and has every ball after coming back', async () => {
+  await sql`UPDATE matches SET paused = false`;
+  const page = followMatch(origin);
+  page.connect();
+  await vi.waitFor(() => expect(page.getView().balls.length).toBeGreaterThan(3), 5000);
+  page.leave();
+  page.wake(); // The network came back, but the fan did not.
+  page.offline();
+  await sleep(500);
+  expect(page.getView().connection).toBe('away');
+  const count = async () => (await sql`SELECT count(*)::int AS n FROM balls`)[0].n;
+  const before = await count();
+  await sleep(400);
+  expect(await count()).toBe(before);
+
+  page.comeBack();
+  await vi.waitFor(() => expect(page.getView().connection).toBe('live'), 5000);
+  await vi.waitFor(async () => {
+    await sql`UPDATE matches SET paused = true`;
+    const saved = await sql`SELECT b.seq FROM balls b JOIN matches m ON m.cycle = b.cycle ORDER BY b.seq`;
+    expect(page.getView().balls.map((b) => b.seq)).toEqual(saved.map((b) => b.seq));
+  }, 5000);
+  page.stop();
+}, 20_000);
+
 it('repeats a read or a prediction whose answer was lost, and the prediction counts once', async () => {
   const signup = await api<{ token: string }>(`${origin}/api/auth/signup`, { body: { email: 'fan@example.com', password: 'password', name: 'Fan' } });
   const { token } = signup;
