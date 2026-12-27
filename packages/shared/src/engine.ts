@@ -7,7 +7,7 @@ const MAX_WICKETS = 10;
 export type Team = { name: string; players: string[] };
 
 export type ExtraType = 'wd' | 'nb' | 'b' | 'lb';
-export type Wicket = { type: 'bowled' | 'caught' | 'lbw' | 'stumped' | 'run_out'; player_out: string };
+export type Wicket = { type: 'bowled' | 'caught' | 'lbw' | 'stumped' | 'run_out'; player_out: string; fielders?: string[] };
 
 /** What happened. For wd and nb, `extras` includes the 1-run penalty. */
 export type Outcome = { runs_bat?: number; extras?: number; extra_type?: ExtraType | null; wicket?: Wicket | null };
@@ -38,7 +38,7 @@ export type Innings = {
   striker: string;
   non_striker: string;
   /** In the order they came in. */
-  batters: { name: string; runs: number; balls: number; fours: number; sixes: number; out: Wicket['type'] | null; bowler: string | null }[];
+  batters: { name: string; runs: number; balls: number; fours: number; sixes: number; out: Wicket['type'] | null; bowler: string | null; fielders?: string[] }[];
   bowlers: { name: string; legal_balls: number; runs: number; wkts: number }[];
   extras: Record<ExtraType, number>;
   fall_of_wickets: { player: string; runs: number; wkts: number; overs: string }[];
@@ -125,6 +125,7 @@ export function applyBall(state: MatchState, ball: Ball): MatchState {
     const out = inn.batters.find((b) => b.name === wicket.player_out)!;
     out.out = wicket.type;
     out.bowler = credited ? ball.bowler : null;
+    out.fielders = wicket.fielders;
     inn.fall_of_wickets.push({ player: out.name, runs: inn.runs, wkts: inn.wkts, overs: oversString(inn.legal_balls) });
     inn.partnership = { runs: 0, balls: 0 };
     if (!allDone(inn)) {
@@ -160,6 +161,42 @@ export function toBall(state: MatchState, { bowler, runs_bat = 0, extras = 0, ex
   };
 }
 
+/** As a scorecard prints it: "c Russell b Starc". Balls saved by an older version have no fielders. */
+export function dismissal(type: Wicket['type'], bowler: string | null, fielders: string[] = []) {
+  if (type === 'run_out') return fielders.length ? `run out (${fielders.join('/')})` : 'run out';
+  if (type === 'bowled') return `b ${bowler}`;
+  if (type === 'lbw') return `lbw b ${bowler}`;
+  if (!fielders.length) return `${type} b ${bowler}`;
+  if (fielders[0] === bowler) return `c & b ${bowler}`;
+  return `${type === 'caught' ? 'c' : 'st'} ${fielders[0]} b ${bowler}`;
+}
+
+/** The landmark reached on each ball of one match, or null. In step with `balls`. */
+export function milestones(balls: Ball[]): (string | null)[] {
+  const batters = new Map<string, { runs: number; balls: number }>();
+  const bowlers = new Map<string, { wkts: number; inARow: number }>();
+  return balls.map(({ innings, batter, bowler, runs_bat, extra_type, wicket }) => {
+    const reached: string[] = [];
+    const bat = batters.get(`${innings} ${batter}`) ?? { runs: 0, balls: 0 };
+    batters.set(`${innings} ${batter}`, bat);
+    const before = Math.floor(bat.runs / 50);
+    bat.runs += runs_bat;
+    if (extra_type !== 'wd') bat.balls += 1;
+    const now = Math.floor(bat.runs / 50);
+    if (now > before) reached.push(`${now === 1 ? 'Fifty' : now === 2 ? 'Hundred' : `${now * 50} runs`} for ${batter}, off ${bat.balls} balls`);
+
+    const bowl = bowlers.get(`${innings} ${bowler}`) ?? { wkts: 0, inARow: 0 };
+    bowlers.set(`${innings} ${bowler}`, bowl);
+    if (wicket && wicket.type !== 'run_out') {
+      bowl.wkts += 1;
+      bowl.inARow += 1;
+      if (bowl.inARow === 3) reached.push(`Hat-trick for ${bowler}`);
+      if (bowl.wkts === 5) reached.push(`Five wickets for ${bowler}`);
+    } else bowl.inARow = 0;
+    return reached.join('. ') || null;
+  });
+}
+
 /** Display-ready card. Every number is computed here, never by the LLM. */
 export function scorecard(state: MatchState) {
   const [first, second] = state.innings;
@@ -181,6 +218,10 @@ export function scorecard(state: MatchState) {
       partnership: inn.partnership,
     })),
     target,
+    /** The first innings total at this run rate. null in the powerplay, when it would be a wild guess. */
+    projected: !second && first.legal_balls >= 36 ? Math.round((first.runs * MAX_LEGAL) / first.legal_balls) : null,
+    /** Overs 1 to 6: only two fielders may stand far out. */
+    powerplay: !result && currentInnings(state).legal_balls < 36,
     required_rate: target && !result ? runRate(target - second.runs, MAX_LEGAL - second.legal_balls) : null,
     result,
   };

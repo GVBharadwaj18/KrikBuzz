@@ -2,9 +2,9 @@ import { applyBall, DEMO_MATCH_ID, newMatch, type Ball, type MatchState, type Te
 import { api } from './api.js';
 
 export type LiveBall = Ball & { seq: number; cycle: number; commentary: string | null };
-export type Match = { id: string; title: string; status: string; paused: boolean; cycle: number; team_a: Team; team_b: Team; replay_from: number };
+export type Match = { id: string; title: string; status: string; paused: boolean; cycle: number; team_a: Team; team_b: Team; replay_from: number; venue?: string; date?: string; toss?: string };
 export type Summary = { innings: number; summary: string; highlights: string[] };
-export type LastMatch = Omit<Summary, 'innings'> & { title: string };
+export type LastMatch = Omit<Summary, 'innings'> & { title: string; player_of_match: string };
 export type ChatMessage = { id: number; userId: string; name: string; text: string; ts: string };
 export type Leader = { userId: string; name: string; points: number; rank: number };
 

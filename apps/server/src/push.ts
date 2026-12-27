@@ -1,4 +1,4 @@
-import { oversString, type MatchState } from '@krikbuzz/shared';
+import { dismissal, oversString, type MatchState } from '@krikbuzz/shared';
 import type { FastifyInstance } from 'fastify';
 import type { Redis } from 'ioredis';
 import type { Sql } from 'postgres';
@@ -59,7 +59,7 @@ export async function pushWicket(sql: Sql, ball: BallRow, state: MatchState) {
   const vapidDetails = vapid();
   if (!vapidDetails || !ball.wicket) return;
   const payload = JSON.stringify({
-    title: `WICKET! ${ball.wicket.player_out}, ${ball.wicket.type.replace('_', ' ')}`,
+    title: `WICKET! ${ball.wicket.player_out} ${dismissal(ball.wicket.type, ball.bowler, ball.wicket.fielders)}`,
     body: `${state.innings[ball.innings - 1].batting.name} are ${ball.score_runs}/${ball.score_wkts} after ${oversString(ball.legal_balls)} overs`,
     tag: `ball-${ball.seq}`, // Sent twice, it still shows once.
   });

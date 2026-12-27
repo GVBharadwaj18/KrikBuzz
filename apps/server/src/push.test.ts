@@ -55,5 +55,5 @@ it('sends one alert per wicket, and forgets browsers that have switched it off',
   while (!wickets) await bowlNow(sql, bus, app.log);
   await vi.waitFor(async () => expect(await sql`SELECT endpoint FROM push_subscriptions`).toEqual([{ endpoint: 'https://fcm.googleapis.com/fcm/send/a' }]));
   expect(send).toHaveBeenCalledTimes(2);
-  expect(JSON.parse(String(send.mock.calls[0][1]))).toMatchObject({ title: 'WICKET! Abhishek Sharma, bowled', body: 'Sunrisers Hyderabad are 2/1 after 0.5 overs' });
+  expect(JSON.parse(String(send.mock.calls[0][1]))).toMatchObject({ title: 'WICKET! Abhishek Sharma b MA Starc', body: 'Sunrisers Hyderabad are 2/1 after 0.5 overs' });
 });

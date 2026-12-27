@@ -39,7 +39,10 @@ export function matchRoutes(app: FastifyInstance, sql: Sql) {
     // The next match starts straight away, so the last result is kept in view.
     const [last] = await sql`
       SELECT summary, highlights FROM innings_summaries WHERE match_id = ${match.id} AND cycle = ${match.cycle - 1} AND innings = 2`;
-    return { match, summaries, last_match: last ? { title: replayFor(match.cycle - 1).title, ...last } : null };
+    // The player of the match is told only once that match is over.
+    const { venue, date, toss } = replayFor(match.cycle);
+    const { title, player_of_match } = replayFor(match.cycle - 1 || 1);
+    return { match: { ...match, venue, date, toss }, summaries, last_match: last ? { title, player_of_match, ...last } : null };
   });
 
   app.get<{ Params: { id: string }; Querystring: { since: number } }>(

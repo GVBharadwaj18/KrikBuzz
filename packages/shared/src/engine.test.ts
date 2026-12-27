@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyBall, bucketOf, currentInnings, matchResult, newMatch, nextOver, oversString, runRate, scorecard, scorePrediction, toBall,
+  applyBall, bucketOf, currentInnings, dismissal, matchResult, milestones, newMatch, nextOver, oversString, runRate, scorecard, scorePrediction, toBall,
   type Ball, type MatchState, type Outcome, type Team, type Wicket,
 } from './index.js';
 
@@ -74,6 +74,43 @@ describe('strike', () => {
     expect(strikerAfter(...times(6, {}))).toBe(partner);
     expect(strikerAfter(...times(5, {}), { runs_bat: 1 })).toBe(opener);
   });
+});
+
+it('prints a dismissal as a scorecard does', () => {
+  expect(dismissal('caught', 'Starc', ['Russell'])).toBe('c Russell b Starc');
+  expect(dismissal('caught', 'Starc', ['Starc'])).toBe('c & b Starc');
+  expect(dismissal('caught', 'Starc')).toBe('caught b Starc'); // Saved before fielders were kept.
+  expect(dismissal('stumped', 'Pandya', ['Sharma'])).toBe('st Sharma b Pandya');
+  expect(dismissal('lbw', 'Starc')).toBe('lbw b Starc');
+  expect(dismissal('run_out', null, ['Kohli', 'Salt'])).toBe('run out (Kohli/Salt)');
+});
+
+describe('milestones', () => {
+  const ball = (b: Partial<Ball>) => ({ innings: 1, batter: 'A', bowler: 'X', runs_bat: 0, extra_type: null, wicket: null, ...b }) as Ball;
+  const wicket = { type: 'bowled', player_out: 'A' } as const;
+
+  it('marks the ball that brings up a fifty and a hundred, once each', () => {
+    const marks = milestones(times(18, { runs_bat: 6 }).map(ball));
+    expect(marks.flatMap((text, i) => (text ? [[i + 1, text]] : []))).toEqual([[9, 'Fifty for A, off 9 balls'], [17, 'Hundred for A, off 17 balls']]);
+  });
+
+  it('counts a hat-trick across overs, but not across a run out or another ball', () => {
+    const w = ball({ wicket });
+    const other = ball({ bowler: 'Y' });
+    expect(milestones([w, w, other, w]).at(-1)).toBe('Hat-trick for X');
+    expect(milestones([w, w, ball({}), w]).at(-1)).toBeNull();
+    expect(milestones([w, w, ball({ wicket: { type: 'run_out', player_out: 'A' } })]).at(-1)).toBeNull();
+  });
+
+  it('marks the fifth wicket', () => {
+    expect(milestones(times(5, { wicket }).flatMap((b) => [ball(b), ball({})])).filter(Boolean)).toEqual(['Five wickets for X']);
+  });
+});
+
+it('projects the first innings once the powerplay is over', () => {
+  expect(scorecard(play(start, ...times(35, { runs_bat: 2 })))).toMatchObject({ projected: null, powerplay: true });
+  expect(scorecard(play(start, ...times(36, { runs_bat: 2 })))).toMatchObject({ projected: 240, powerplay: false });
+  expect(scorecard(play(start, ...times(120, {}))).projected).toBeNull();
 });
 
 describe('wickets', () => {

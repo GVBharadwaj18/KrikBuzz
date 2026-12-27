@@ -1,5 +1,5 @@
-import { currentInnings, scorecard, type Ball, type MatchState } from '@krikbuzz/shared';
-import { useState } from 'react';
+import { currentInnings, dismissal, milestones, scorecard, type Ball, type MatchState } from '@krikbuzz/shared';
+import { useMemo, useState } from 'react';
 import type { LastMatch, LiveBall, Match, Summary } from './live.js';
 
 const EXTRA_NAMES = { wd: 'wide', nb: 'no-ball', b: 'byes', lb: 'leg byes' };
@@ -23,6 +23,10 @@ function BallMark({ ball }: { ball: Ball }) {
   );
 }
 
+/** The landmarks of this match, by the `seq` of the ball they were reached on. */
+export const useMilestones = (balls: LiveBall[]) =>
+  useMemo(() => new Map(milestones(balls).flatMap((text, i) => (text ? [[balls[i].seq, text] as const] : []))), [balls]);
+
 /** Painted number plates, like a ground's hand-operated scoreboard. */
 function Plates({ label, value, big }: { label: string; value: string; big?: boolean }) {
   return (
@@ -38,8 +42,8 @@ function Plates({ label, value, big }: { label: string; value: string; big?: boo
   );
 }
 
-export function Scoreboard({ match, state, balls }: { match: Match; state: MatchState; balls: LiveBall[] }) {
-  const { innings, target, required_rate, result } = scorecard(state);
+export function Scoreboard({ match, state, balls, milestone }: { match: Match; state: MatchState; balls: LiveBall[]; milestone: string | null }) {
+  const { innings, target, projected, powerplay, required_rate, result } = scorecard(state);
   const now = innings[innings.length - 1];
   const inn = currentInnings(state);
   const last = balls.at(-1);
@@ -48,18 +52,20 @@ export function Scoreboard({ match, state, balls }: { match: Match; state: Match
   const thisOver = last ? balls.filter((b) => b.innings === last.innings && b.over === last.over) : [];
   const ballsLeft = 120 - inn.legal_balls;
 
-  let story = `${match.team_a.name} batted first`;
+  let story = match.toss ?? `${match.team_a.name} batted first`;
   if (result) story = result;
+  else if (milestone) story = `${milestone}!`;
   else if (target) story = `${now.team} need ${target - now.runs} from ${ballsLeft} ball${ballsLeft === 1 ? '' : 's'}`;
-  else if (last) story = `Partnership ${now.partnership.runs} off ${now.partnership.balls}`;
+  else if (last) story = projected ? `Heading for ${projected} at this run rate` : `Partnership ${now.partnership.runs} off ${now.partnership.balls}`;
 
   return (
     <section className="board" aria-label="Scoreboard">
       <p className="title">
         <span>{match.title}</span> <span className="tag">Replay</span>
         {match.paused && <span className="tag">Paused</span>}
+        {match.venue && <span className="where">{match.venue}, {match.date}</span>}
       </p>
-      <h2>{now.team}</h2>
+      <h2>{now.team} {powerplay && <span className="tag">Powerplay</span>}</h2>
       <dl className="numbers">
         <Plates label="Total" value={String(now.runs)} big />
         <Plates label="Wickets" value={String(now.wkts)} big />
@@ -109,6 +115,7 @@ export function LastResult({ last }: { last: LastMatch | null }) {
     <section className="panel summary">
       <h2>Last match: {last.title}</h2>
       <p>{last.summary}</p>
+      <p><strong>Player of the match: {last.player_of_match}</strong></p>
       <ul>{last.highlights.map((line) => <li key={line}>{line}</li>)}</ul>
     </section>
   );
@@ -116,7 +123,7 @@ export function LastResult({ last }: { last: LastMatch | null }) {
 
 const FEED_SIZE = 30;
 
-export function Feed({ balls }: { balls: LiveBall[] }) {
+export function Feed({ balls, reached }: { balls: LiveBall[]; reached: Map<number, string> }) {
   const [size, setSize] = useState(FEED_SIZE);
   const shown = balls.slice(-size).reverse();
   return (
@@ -139,6 +146,8 @@ export function Feed({ balls }: { balls: LiveBall[] }) {
                 <div>
                   <p className="who">{ball.bowler} to {ball.batter}</p>
                   <p>{ball.commentary ?? outcome(ball).words}</p>
+                  {ball.wicket && <p><strong>{ball.wicket.player_out} {dismissal(ball.wicket.type, ball.bowler, ball.wicket.fielders)}</strong></p>}
+                  {reached.has(ball.seq) && <p className="milestone">{reached.get(ball.seq)}</p>}
                 </div>
               </div>
             </li>
@@ -150,11 +159,12 @@ export function Feed({ balls }: { balls: LiveBall[] }) {
   );
 }
 
-export function Scorecard({ state }: { state: MatchState }) {
+export function Scorecard({ state, toss }: { state: MatchState; toss?: string }) {
   const { innings } = scorecard(state);
   return (
     <section className="panel" id="card">
       <h2>Scorecard</h2>
+      {toss && <p className="hint">{toss}.</p>}
       {innings.map((inn, i) => (
         <details key={i} open={i === innings.length - 1}>
           <summary>{inn.team} <span className="num">{inn.runs}/{inn.wkts} ({inn.overs})</span></summary>
@@ -163,7 +173,7 @@ export function Scorecard({ state }: { state: MatchState }) {
             <tbody>
               {inn.batting.map((b) => (
                 <tr key={b.name}>
-                  <th scope="row">{b.name}<small>{b.out ? `${b.out.replace('_', ' ')}${b.bowler ? `, ${b.bowler}` : ''}` : 'not out'}</small></th>
+                  <th scope="row">{b.name}<small>{b.out ? dismissal(b.out, b.bowler, b.fielders) : 'not out'}</small></th>
                   <td>{b.runs}</td><td>{b.balls}</td><td>{b.fours}</td><td>{b.sixes}</td><td>{b.strike_rate.toFixed(1)}</td>
                 </tr>
               ))}

@@ -15,7 +15,10 @@ await migrate(sql);
 await seed(sql, ADMIN_EMAIL, ADMIN_PASSWORD);
 
 const audience = new Audience();
-const redis = REDIS_URL ? connectRedis(REDIS_URL) : undefined;
+// A mistyped address would stop the server, which can do without Redis. Never logged: it holds the password.
+const redisOk = /^rediss?:\/\//.test(REDIS_URL ?? '') && URL.canParse(REDIS_URL!);
+if (REDIS_URL && !redisOk) console.warn('REDIS_URL is not a redis:// or rediss:// address: going on without Redis');
+const redis = redisOk ? connectRedis(REDIS_URL!) : undefined;
 // Carries every live message, one event name per match. Redis takes them to the other servers.
 const bus = redis ? new RedisBus(redis, DEMO_MATCH_ID, audience.isWatching) : new EventEmitter();
 const leader = redis && new Leader(redis, audience.isWatching);

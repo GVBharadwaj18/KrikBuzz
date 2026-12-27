@@ -34,7 +34,8 @@ export function askRoutes(app: FastifyInstance, sql: Sql, redis?: Redis) {
           const overs = await sql<{ innings: number; over: number; runs: number }[]>`
             SELECT innings, over, sum(runs_bat + extras)::int AS runs FROM balls
             WHERE match_id = ${DEMO_MATCH_ID} AND cycle = ${cycle} AND seq <= ${seq} GROUP BY innings, over ORDER BY innings, over`;
-          return answer(question, matchFacts(replayFor(cycle).title, state, overs), state);
+          const { title, venue, date, toss } = replayFor(cycle);
+          return answer(question, matchFacts(`${title}\nPlayed at ${venue} on ${date}. ${toss}.`, state, overs), state);
         };
         // Stored before it finishes, so the same question asked at the same moment waits for this one.
         found = work();

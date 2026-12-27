@@ -15,7 +15,7 @@ export function matchFacts(title: string, state: MatchState, overs: { innings: n
     lines.push(
       `Innings ${i + 1}: ${inn.team} batted ${i ? 'second, chasing' : 'first'} against ${bowling.name} and made ${inn.runs}/${inn.wkts} in ${inn.overs} overs (${ending}), run rate ${inn.run_rate}`,
       `Batting: ${inn.batting
-        .map((b) => `${b.name} ${b.runs} off ${b.balls} balls (4s: ${b.fours}, 6s: ${b.sixes}, strike rate ${b.strike_rate}) ${b.out ? `out ${b.out.replace('_', ' ')}${b.bowler ? ` bowler ${b.bowler}` : ''}` : 'not out'}`)
+        .map((b) => `${b.name} ${b.runs} off ${b.balls} balls (4s: ${b.fours}, 6s: ${b.sixes}, strike rate ${b.strike_rate}) ${b.out ? `out ${b.out.replace('_', ' ')}${b.fielders ? ` by ${b.fielders.join(' and ')}` : ''}${b.bowler ? ` bowler ${b.bowler}` : ''}` : 'not out'}`)
         .join('; ')}`,
       `Bowling for ${bowling.name}: ${inn.bowling.map((b) => `${b.name} ${b.wkts} wickets for ${b.runs} runs in ${b.overs} overs (economy ${b.economy})`).join('; ')}`,
       `Extras: ${inn.extras.total} (wides ${inn.extras.wd}, no-balls ${inn.extras.nb}, byes ${inn.extras.b}, leg byes ${inn.extras.lb})`,

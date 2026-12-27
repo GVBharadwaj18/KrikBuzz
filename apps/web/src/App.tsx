@@ -6,7 +6,7 @@ import { Alerts } from './Alerts.js';
 import { Ask } from './Ask.js';
 import { Chat } from './Chat.js';
 import { followMatch, type View } from './live.js';
-import { Feed, LastResult, Scoreboard, Scorecard, Summaries } from './Match.js';
+import { Feed, LastResult, Scoreboard, Scorecard, Summaries, useMilestones } from './Match.js';
 import { Leaderboard, Predict } from './Predict.js';
 import { loadSaved, save } from './saved.js';
 
@@ -24,14 +24,15 @@ function Pill({ connection, behind }: View) {
   return <span className={`pill ${kind}`} role="status">{text}</span>;
 }
 
-/** Read out by screen readers: wickets and the result only, as every ball would never let them finish. */
-function Announcer({ balls, state, behind, connection }: View) {
+/** Read out by screen readers: wickets, milestones and the result only, as every ball would never let them finish. */
+function Announcer({ balls, state, behind, connection, milestone }: View & { milestone: string | null }) {
   const last = balls.at(-1);
   const result = state && matchResult(state);
   let text = '';
   if (last?.wicket && !behind && connection === 'live') {
     text = `Wicket! ${last.wicket.player_out}, ${last.wicket.type.replace('_', ' ')}. ${last.score_runs} for ${last.score_wkts}.`;
   }
+  if (milestone && !behind && connection === 'live') text += ` ${milestone}.`;
   if (result) text += ` ${result}.`;
   // Kept until the next one, so the reader is not cut off by the next ball.
   const [said, setSaid] = useState('');
@@ -100,6 +101,8 @@ export function App() {
   }, []);
 
   const { match, state } = view;
+  const reached = useMilestones(view.balls);
+  const milestone = reached.get(view.balls.at(-1)?.seq ?? 0) ?? null;
   // Not a 0/0 board while the balls so far are still on their way.
   const scoreKnown = view.balls.length > 0 || (view.connection === 'live' && !view.behind);
   return (
@@ -109,11 +112,11 @@ export function App() {
         <Pill {...view} />
         <Account session={session} />
       </header>
-      <Announcer {...view} />
+      <Announcer {...view} milestone={milestone} />
       <OfflineBanner {...view} />
       {match && state && scoreKnown ? (
         <main>
-          <Scoreboard match={match} state={state} balls={view.balls} />
+          <Scoreboard match={match} state={state} balls={view.balls} milestone={milestone} />
           <nav className="jump" aria-label="Sections">
             <a href="#feed">Balls</a>
             <a href="#predict">Predict</a>
@@ -125,8 +128,8 @@ export function App() {
           <div className="columns">
             <div>
               <Summaries match={match} summaries={view.summaries} />
-              <Feed balls={view.balls} />
-              <Scorecard state={state} />
+              <Feed balls={view.balls} reached={reached} />
+              <Scorecard state={state} toss={match.toss} />
               <LastResult last={view.lastMatch} />
             </div>
             <div>
