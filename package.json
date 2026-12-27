@@ -15,6 +15,7 @@
     "start": "npm run start -w @krikbuzz/server",
     "test": "vitest run",
     "typecheck": "npm run typecheck --workspaces --if-present",
+    "contract": "tsx apps/server/scripts/contract.ts",
     "loadtest": "tsx apps/server/scripts/loadtest.ts",
     "postinstall": "patch-package",
     "prepare-ai": "tsx --env-file=.env apps/server/scripts/prepare-ai.ts"

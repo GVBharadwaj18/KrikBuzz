@@ -48,6 +48,10 @@ export function Predict({ live, match, state, balls, leaderboard, session }: Pro
     }
   }
 
+  /** The innings ended before that over began, so it will never score. */
+  const neverBowled = (p: Prediction) =>
+    p.points === null && (p.innings < state.innings.length || !!matchResult(state)) && !balls.some((b) => b.innings === p.innings && b.over === p.over);
+
   const past = mine.filter((p) => p.cycle === match.cycle && p !== picked).reverse();
   return (
     <section className="panel predict" id="predict">
@@ -76,7 +80,7 @@ export function Predict({ live, match, state, balls, leaderboard, session }: Pro
           {past.slice(0, 5).map((p) => (
             <li key={p.id}>
               <span>Innings {p.innings}, over {p.over}: {p.bucket}</span>
-              <span className="num">{p.points === null ? 'Waiting' : `+${p.points}`}</span>
+              <span className="num">{neverBowled(p) ? 'Not bowled' : p.points === null ? 'Waiting' : `+${p.points}`}</span>
             </li>
           ))}
         </ul>

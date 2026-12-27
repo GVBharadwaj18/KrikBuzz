@@ -52,6 +52,14 @@ describe('signup and login', () => {
     }
   });
 
+  it('refuses an abusive name, and a login whose account is gone', async () => {
+    expect((await post('/api/auth/signup', { email: 'rude@example.com', password: 'secret1', name: 'b1tch' })).statusCode).toBe(422);
+    const { token } = (await post('/api/auth/signup', { email: 'gone@example.com', password: 'secret1', name: 'Gone' })).json();
+    await sql`DELETE FROM users WHERE email = 'gone@example.com'`;
+    expect((await post('/api/matches/demo/chat', { text: 'hello' }, token)).statusCode).toBe(401);
+    expect((await post('/api/matches/demo/predictions', { innings: 2, over: 20, bucket: '0-5' }, token)).statusCode).toBe(401);
+  });
+
   it('logs in, and says the same thing for a wrong password and an unknown email', async () => {
     const ok = await login('Fan@Example.com', fan.password);
     expect(ok.statusCode).toBe(200);
@@ -94,7 +102,7 @@ describe('POST /simulate', () => {
   });
 
   it('refuses unknown actions, a bad speed and an unknown match', async () => {
-    for (const body of [{}, { action: 'explode' }, { action: 'speed' }, { action: 'speed', speed_ms: 0 }]) {
+    for (const body of [{}, { action: 'explode' }, { action: 'speed' }, { action: 'speed', speed_ms: 0 }, { action: 'speed', speed_ms: 3001 }]) {
       expect((await simulate(body, admin)).statusCode).toBe(400);
     }
     expect((await post('/api/matches/nope/simulate', { action: 'pause' }, admin)).statusCode).toBe(404);
@@ -103,7 +111,7 @@ describe('POST /simulate', () => {
   it('pause stops the balls at once, next bowls exactly one, resume carries on', async () => {
     await sql`UPDATE matches SET sim_speed_ms = 20`;
     const stop = new AbortController();
-    const running = runSimulator(sql, bus, app.log, stop.signal, { isWatching: () => true, breakMs: 10 });
+    const running = runSimulator(sql, bus, app.log, stop.signal, { isWatching: () => true });
     const seen: number[] = [];
     bus.on('demo', (message) => message.type === 'ball' && seen.push(message.seq));
     await vi.waitFor(async () => expect(await balls()).toBeGreaterThan(10), 5000);
@@ -131,6 +139,18 @@ describe('POST /simulate', () => {
     stop.abort();
     await running;
     expect((await sql`SELECT seq FROM balls ORDER BY seq`).map((r) => r.seq)).toEqual(Array.from({ length: await balls() }, (_, i) => i + 1));
+  });
+
+  it('ends a forgotten pause by itself', async () => {
+    await simulate({ action: 'pause' }, admin);
+    await sql`UPDATE matches SET paused_at = now() - interval '6 minutes'`;
+    const before = await balls();
+    const stop = new AbortController();
+    const running = runSimulator(sql, bus, app.log, stop.signal, { isWatching: () => true });
+    await vi.waitFor(async () => expect(await balls()).toBeGreaterThan(before), 5000);
+    stop.abort();
+    await running;
+    expect((await match()).paused).toBe(false);
   });
 
   it('changes the speed', async () => {

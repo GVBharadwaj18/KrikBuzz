@@ -1,4 +1,4 @@
-const LINGER_MS = 60_000;
+const LINGER_MS = 5 * 60_000;
 
 /**
  * Whether anyone is following the match. It only plays while watched, so an idle site lets the
@@ -20,7 +20,7 @@ export class Audience {
     this.seen();
   }
 
-  /** Someone polled over REST. */
+  /** Someone used the match over REST. */
   seen() {
     this.lastSeen = Date.now();
   }

@@ -1,11 +1,12 @@
 import { matchResult, oversString } from '@krikbuzz/shared';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Account, useSession } from './Account.js';
+import { Admin } from './Admin.js';
 import { Alerts } from './Alerts.js';
 import { Ask } from './Ask.js';
 import { Chat } from './Chat.js';
 import { followMatch, type View } from './live.js';
-import { Feed, Scoreboard, Scorecard, Summaries } from './Match.js';
+import { Feed, LastResult, Scoreboard, Scorecard, Summaries } from './Match.js';
 import { Leaderboard, Predict } from './Predict.js';
 import { loadSaved, save } from './saved.js';
 
@@ -120,11 +121,13 @@ export function App() {
             <a href="#chat">Chat</a>
             <a href="#card">Card</a>
           </nav>
+          {session.user?.role === 'admin' && <Admin url={live.url} paused={match.paused} session={session} />}
           <div className="columns">
             <div>
               <Summaries match={match} summaries={view.summaries} />
               <Feed balls={view.balls} />
               <Scorecard state={state} />
+              <LastResult last={view.lastMatch} />
             </div>
             <div>
               <Predict live={live} match={match} state={state} balls={view.balls} leaderboard={view.leaderboard} session={session} />

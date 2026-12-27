@@ -33,10 +33,9 @@ describe('database', () => {
     await migrate(sql);
     await seed(sql, 'admin@example.com', 'second');
     expect((await sql`SELECT cycle FROM matches`).map((m) => m.cycle)).toEqual([7]);
-    expect(await sql`SELECT * FROM migrations`).toHaveLength(3);
-    const users = await sql`SELECT * FROM users`;
-    expect(users).toHaveLength(1);
-    expect(users[0].role).toBe('admin');
+    expect(await sql`SELECT * FROM migrations`).toHaveLength(4);
+    const users = await sql`SELECT * FROM users ORDER BY role`;
+    expect(users.map((u) => u.role)).toEqual(['admin', 'fan']);
     expect(await bcrypt.compare('second', users[0].password_hash)).toBe(true);
   });
 

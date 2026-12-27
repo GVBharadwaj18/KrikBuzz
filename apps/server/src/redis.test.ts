@@ -48,7 +48,7 @@ async function startServer() {
   await app.listen({ port: 0 });
   await vi.waitFor(() => expect(redis.status).toBe('ready'), 5000);
   const stop = new AbortController();
-  const running = runSimulator(sql, bus, app.log, stop.signal, { isWatching: () => audience.isWatching() && leader.isLeader(), breakMs: 10 });
+  const running = runSimulator(sql, bus, app.log, stop.signal, { isWatching: () => audience.isWatching() && leader.isLeader() });
   const server: Server = {
     app,
     leader,
@@ -131,6 +131,11 @@ it('keeps playing, without a gap, while Redis is down, back or frozen', async ()
   await reach(viewers, 10, 10_000);
   setRedis('down');
   await reach(viewers, 60, 15_000);
+  // Without Redis a server counts by itself. The limit is never off.
+  const payload = { email: `${randomUUID()}@example.com`, password: 'wrong!' };
+  const tries: number[] = [];
+  for (let i = 0; i < 11; i++) tries.push((await servers[0].app.inject({ method: 'POST', url: '/api/auth/login', payload })).statusCode);
+  expect(tries).toEqual([...Array(10).fill(401), 429]);
   setRedis('up');
   await reach(viewers, 60, 15_000);
   await vi.waitFor(() => expect(servers.filter((s) => s.leader.isLeader())).toHaveLength(1), 15_000);

@@ -4,6 +4,7 @@ import { api } from './api.js';
 export type LiveBall = Ball & { seq: number; cycle: number; commentary: string | null };
 export type Match = { id: string; title: string; status: string; paused: boolean; cycle: number; team_a: Team; team_b: Team; replay_from: number };
 export type Summary = { innings: number; summary: string; highlights: string[] };
+export type LastMatch = Omit<Summary, 'innings'> & { title: string };
 export type ChatMessage = { id: number; userId: string; name: string; text: string; ts: string };
 export type Leader = { userId: string; name: string; points: number; rank: number };
 
@@ -16,6 +17,7 @@ export type View = {
   balls: LiveBall[];
   state: MatchState | null;
   summaries: Summary[];
+  lastMatch: LastMatch | null;
   /** null until loaded. */
   chat: ChatMessage[] | null;
   leaderboard: Leader[] | null;
@@ -31,7 +33,7 @@ export type Live = ReturnType<typeof followMatch>;
 /** Follows the match over WebSocket and keeps the page's copy complete, through any number of drops. */
 export function followMatch(origin: string) {
   const url = `${origin}/api/matches/${DEMO_MATCH_ID}`;
-  let view: View = { connection: 'connecting', behind: 0, match: null, balls: [], state: null, summaries: [], chat: null, leaderboard: null };
+  let view: View = { connection: 'connecting', behind: 0, match: null, balls: [], state: null, summaries: [], lastMatch: null, chat: null, leaderboard: null };
   const listeners = new Set<() => void>();
   let ws: WebSocket | undefined;
   let attempt = 0; // Anything started by an older attempt is ignored.
@@ -70,10 +72,10 @@ export function followMatch(origin: string) {
     const mine = attempt;
     const current = () => mine === attempt;
     try {
-      const { match, summaries } = await api<{ match: Match; summaries: Summary[] }>(url, { retry: false });
+      const { match, summaries, last_match } = await api<{ match: Match; summaries: Summary[]; last_match: LastMatch | null }>(url, { retry: false });
       if (!current()) return;
       const same = view.match?.cycle === match.cycle;
-      set({ match, summaries, ...(!same && { balls: [], state: newMatch(match.team_a, match.team_b) }) });
+      set({ match, summaries, lastMatch: last_match, ...(!same && { balls: [], state: newMatch(match.team_a, match.team_b) }) });
       // Again from the first ball still without commentary: its text may have gone out while we were away.
       const since = (view.balls.find((ball) => !ball.commentary)?.seq ?? lastSeq() + 1) - 1;
 
@@ -114,6 +116,9 @@ export function followMatch(origin: string) {
     } else if (message.type === 'summary') {
       if (message.cycle !== view.match!.cycle) return;
       set({ summaries: [...view.summaries.filter((s) => s.innings !== message.innings), message].sort((a, b) => a.innings - b.innings) });
+    } else if (message.type === 'match_status') {
+      if (message.cycle !== view.match!.cycle) void connect(); // Reset: another match.
+      else set({ match: { ...view.match!, paused: message.paused } });
     } else if (message.type === 'leaderboard') set({ leaderboard: message.leaderboard });
     else if (message.type === 'chat') addChat([message]);
   }

@@ -8,8 +8,11 @@ const STEMS = [
   'bhenchod', 'behenchod', 'madarchod', 'chutiya', 'gandu', 'bhosdi', 'randi',
 ];
 // Only as whole words: "Pakistan" and "Kys..." names are fine.
-const WORDS = ['paki', 'pakis', 'kys'];
-const PHRASES = [/\bkill (yo)?ur ?self\b/, /\b(i will|i'll|gonna) (kill|rape|murder) (yo)?u\b/];
+const WORDS = ['paki', 'pakis', 'kys', 'harami', 'kamina', 'kamine', 'kaminey'];
+const PHRASES = [
+  // An insult at a person. "A stupid shot" is fine.
+  /\b(yo)?u( are|'?re| r)?( all)?( just)?( such)?( an?)?( (absolute|total|complete|bloody|real|big|so))* (idiots?|morons?|imbeciles?|stupid|dumb|worthless|useless|pathetic|losers?|scum)\b/,
+  /\bkill (yo)?ur ?self\b/, /\b(i will|i'll|gonna) (kill|rape|murder) (yo)?u\b/];
 
 const LOOKALIKES: Record<string, string> = { a: '[a@4*]', e: '[e3*]', i: '[i1!*]', o: '[o0*]', u: '[u*]', s: '[s$5]', t: '[t7]', c: '[c*]' };
 

@@ -53,6 +53,11 @@ export async function seed(sql: Sql, adminEmail?: string, adminPassword?: string
   const [match] = await sql`SELECT cycle, title FROM matches WHERE id = ${DEMO_MATCH_ID}`;
   if (match.title !== replayFor(match.cycle).title) await startCycle(sql, match.cycle);
 
+  // The test login in the README, for anyone trying the app.
+  await sql`
+    INSERT INTO users (email, password_hash, name) VALUES ('fan@krikbuzz.dev', ${await bcrypt.hash('cricket123', 10)}, 'Demo fan')
+    ON CONFLICT (email) DO NOTHING`;
+
   if (!adminEmail || !adminPassword) {
     console.warn('ADMIN_EMAIL or ADMIN_PASSWORD is not set: no admin user seeded');
     return;

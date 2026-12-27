@@ -38,7 +38,7 @@ beforeAll(async () => {
   });
   await app.listen({ port: 0 });
   origin = `http://localhost:${(app.server.address() as AddressInfo).port}`;
-  running = runSimulator(sql, bus, app.log, stop.signal, { isWatching: audience.isWatching, breakMs: 10 });
+  running = runSimulator(sql, bus, app.log, stop.signal, { isWatching: audience.isWatching });
 });
 afterEach(() => vi.unstubAllGlobals());
 afterAll(async () => {
@@ -74,6 +74,8 @@ it('has every ball, every line of commentary and the right score after any numbe
     await sql`UPDATE matches SET paused = true`;
     const [match] = await sql`SELECT * FROM matches`;
     const saved = await sql<BallRow[]>`SELECT * FROM balls WHERE cycle = ${match.cycle} ORDER BY seq`;
+    if (!saved.length) await sql`UPDATE matches SET paused = false`; // Between two matches: go on a little.
+    expect(saved).not.toEqual([]);
     const state = saved.reduce<MatchState>(applyBall, newMatch(match.team_a, match.team_b));
     for (const page of pages) {
       const view = page.getView();
@@ -91,27 +93,28 @@ it('repeats a read or a prediction whose answer was lost, and the prediction cou
   const real = fetch;
   let calls = 0;
   // The server does the work, then the first answer never arrives.
-  const loseFirst = () => {
+  const loseFirst = (url: string) => {
     calls = 0;
     vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
       const res = await real(...args);
+      if (args[0] !== url) return res; // A page from the last test may still be loading something.
       if (calls++ === 0) throw new TypeError('connection lost');
       return res;
     });
   };
-  loseFirst();
+  loseFirst(`${origin}/api/matches`);
   expect(await api(`${origin}/api/matches`)).toHaveProperty('matches');
   expect(calls).toBe(2);
 
   await sql`UPDATE matches SET cycle = cycle + 3, status = 'live', paused = true`;
   const url = `${origin}/api/matches/demo/predictions`;
-  loseFirst();
+  loseFirst(url);
   await expect(api(url, { token, retry: true, body: { innings: 1, over: 5, bucket: '0-5' } })).rejects.toMatchObject({ status: 409 });
   expect(await api(url, { token })).toMatchObject({ predictions: [{ innings: 1, over: 5, bucket: '0-5', points: null }] });
   expect(await sql`SELECT 1 FROM predictions`).toHaveLength(1);
 
   // Chat could post twice, and a refusal is an answer: neither is repeated.
-  loseFirst();
+  loseFirst(`${origin}/api/matches/demo/chat`);
   await expect(api(`${origin}/api/matches/demo/chat`, { token, body: { text: 'hello' } })).rejects.toMatchObject({ status: 0 });
   expect(calls).toBe(1);
   vi.unstubAllGlobals();

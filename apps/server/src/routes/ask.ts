@@ -1,13 +1,15 @@
 import { DEMO_MATCH_ID } from '@krikbuzz/shared';
 import type { FastifyInstance } from 'fastify';
+import type { Redis } from 'ioredis';
 import type { Sql } from 'postgres';
 import { answer, UNAVAILABLE } from '../ai/ask.js';
 import { matchFacts } from '../ai/facts.js';
 import { clientIp } from '../auth.js';
+import { limited, SlidingWindow } from '../rateLimit.js';
 import { replayFor } from '../sim/replays.js';
 import { loadGame } from '../sim/simulator.js';
 
-export async function askRoutes(app: FastifyInstance, { sql }: { sql: Sql }) {
+export function askRoutes(app: FastifyInstance, sql: Sql, redis?: Redis) {
   // Answers hold until the next ball, so a popular question costs one AI call however many fans ask it.
   let cache = { seq: -1, answers: new Map<string, Promise<string>>() };
 
@@ -15,7 +17,7 @@ export async function askRoutes(app: FastifyInstance, { sql }: { sql: Sql }) {
     '/api/matches/:id/ask',
     {
       schema: { body: { type: 'object', required: ['question'], properties: { question: { type: 'string', maxLength: 300, pattern: '\\S' } } } },
-      config: { rateLimit: { max: 20, timeWindow: '1 minute', keyGenerator: clientIp } },
+      preHandler: limited(new SlidingWindow('ask', 20, 60_000, redis), clientIp),
     },
     async (req, reply) => {
       if (req.params.id !== DEMO_MATCH_ID) return reply.code(404).send({ error: 'Match not found' });

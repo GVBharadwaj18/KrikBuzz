@@ -3,6 +3,7 @@ import { applyBall, matchResult, newMatch, toBall, type MatchState } from '@krik
 import type { Sql } from 'postgres';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { buildApp } from '../app.js';
+import { Audience } from '../audience.js';
 import type { BallRow } from '../balls.js';
 import { migrate, seed } from '../db/index.js';
 import { createTestDb } from '../db/testDb.js';
@@ -18,7 +19,7 @@ bus.on('demo', (message) => message.type === 'ball' && published.push(message));
 /** Runs the simulator at full speed until `done` returns true. */
 async function simulateUntil(done: () => Promise<boolean>) {
   const stop = new AbortController();
-  const running = runSimulator(sql, bus, buildApp(sql, { jwtSecret: 'test' }).log, stop.signal, { isWatching: () => true, breakMs: 10 });
+  const running = runSimulator(sql, bus, buildApp(sql, { jwtSecret: 'test' }).log, stop.signal, { isWatching: () => true });
   try {
     await vi.waitFor(async () => expect(await done()).toBe(true), { timeout: 20_000, interval: 20 });
   } finally {
@@ -113,6 +114,22 @@ it('GET /balls returns only later balls, in order', async () => {
   expect((await get('/api/matches/demo/balls?since=5')).json().balls).toEqual(all.slice(5));
   expect((await get(`/api/matches/demo/balls?since=${latest}`)).json()).toEqual({ balls: [] });
   expect((await get('/api/matches')).json().matches[0]).toMatchObject({ title: replayFor(2).title, cycle: 2, latest_seq: latest, score: all[latest - 1].score });
+});
+
+it('GET /balls has no limit, and any use of the match keeps it playing', async () => {
+  await sql`INSERT INTO balls SELECT match_id, seq + g * 1000000, 1000000, innings, over, ball_in_over, legal, batter, non_striker, bowler, runs_bat, extras, extra_type, wicket, score_runs, score_wkts, legal_balls, commentary, created_at
+    FROM balls, generate_series(1, 50) g`;
+  const all = await seqs();
+  expect(all.length).toBeGreaterThan(5000);
+  expect((await get('/api/matches/demo/balls?since=0')).json().balls.map((b: { seq: number }) => b.seq)).toEqual(all);
+  await sql`DELETE FROM balls WHERE cycle = 1000000`;
+
+  const audience = new Audience();
+  const app = buildApp(sql, { jwtSecret: 'test', audience });
+  await app.inject('/api/health');
+  expect(audience.isWatching()).toBe(false);
+  await app.inject('/api/matches/demo/leaderboard');
+  expect(audience.isWatching()).toBe(true);
 });
 
 it('GET /balls rejects a bad since and an unknown match', async () => {

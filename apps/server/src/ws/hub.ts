@@ -110,7 +110,7 @@ export function attachHub(app: FastifyInstance, sql: Sql, bus: EventEmitter, aud
 
     const { pathname, searchParams } = new URL(req.url ?? '/', 'http://localhost');
     if (pathname !== '/ws' || searchParams.get('matchId') !== DEMO_MATCH_ID) return reject('404 Not Found');
-    const since = searchParams.get('since');
+    const since = searchParams.get('since') || null;
     if (since !== null && (!/^\d+$/.test(since) || Number(since) > MAX_SEQ)) return reject('400 Bad Request');
 
     wss.handleUpgrade(req, socket, head, (ws) => {

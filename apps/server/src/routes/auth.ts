@@ -1,7 +1,10 @@
 import bcrypt from 'bcryptjs';
 import type { FastifyInstance } from 'fastify';
+import type { Redis } from 'ioredis';
 import type { Sql } from 'postgres';
 import { clientIp } from '../auth.js';
+import { isClean } from '../moderation.js';
+import { limited, SlidingWindow } from '../rateLimit.js';
 
 type User = { id: string; email: string; name: string; role: 'fan' | 'admin' };
 type Credentials = { email: string; password: string };
@@ -13,7 +16,7 @@ const password = { type: 'string', minLength: 6, maxLength: 72 };
 // Compared against when the email is unknown, so the response time does not reveal who has an account.
 const NO_USER_HASH = bcrypt.hashSync('no such user', 10);
 
-export async function authRoutes(app: FastifyInstance, { sql }: { sql: Sql }) {
+export function authRoutes(app: FastifyInstance, sql: Sql, redis?: Redis) {
   const session = (user: User) => ({ token: app.jwt.sign({ sub: user.id, role: user.role }), user });
 
   app.post<{ Body: Credentials & { name: string } }>(
@@ -28,10 +31,12 @@ export async function authRoutes(app: FastifyInstance, { sql }: { sql: Sql }) {
           properties: { email, password, name: { type: 'string', maxLength: 50, pattern: '\\S' } },
         },
       },
-      config: { rateLimit: { max: 60, timeWindow: '1 minute', keyGenerator: clientIp } },
+      preHandler: limited(new SlidingWindow('signup', 60, 60_000, redis), clientIp),
     },
     async (req, reply) => {
       const { email, password, name } = req.body;
+      // It shows in chat and on the leaderboard.
+      if (!isClean(name)) return reply.code(422).send({ error: 'Please choose another name' });
       const [user] = await sql<User[]>`
         INSERT INTO users (email, password_hash, name)
         VALUES (${email}, ${await bcrypt.hash(password, 10)}, ${name.trim()})
@@ -46,14 +51,8 @@ export async function authRoutes(app: FastifyInstance, { sql }: { sql: Sql }) {
     '/api/auth/login',
     {
       schema: { body: { type: 'object', required: ['email', 'password'], properties: { email: { type: 'string' }, password: { type: 'string' } } } },
-      config: {
-        rateLimit: {
-          max: 10,
-          timeWindow: '1 minute',
-          hook: 'preHandler', // After the body is read, so the limit can be per account.
-          keyGenerator: (req) => `${clientIp(req)} ${(req.body as Credentials).email.toLowerCase()}`,
-        },
-      },
+      // After the body is read, so the limit can be per account.
+      preHandler: limited(new SlidingWindow('login', 10, 60_000, redis), (req) => `${clientIp(req)} ${(req.body as Credentials).email.toLowerCase()}`),
     },
     async (req, reply) => {
       const [row] = await sql<(User & { password_hash: string })[]>`

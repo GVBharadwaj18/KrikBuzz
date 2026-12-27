@@ -21,7 +21,7 @@ export function simulateRoutes(app: FastifyInstance, sql: Sql, bus: EventEmitter
           required: ['action'],
           properties: {
             action: { enum: ['pause', 'resume', 'speed', 'next', 'reset'] },
-            speed_ms: { type: 'integer', minimum: 250, maximum: 60_000 },
+            speed_ms: { type: 'integer', minimum: 250, maximum: 3000 }, // The demo has a ball at least every 3 seconds.
           },
           if: { properties: { action: { const: 'speed' } } },
           then: { required: ['speed_ms'] },
@@ -33,7 +33,7 @@ export function simulateRoutes(app: FastifyInstance, sql: Sql, bus: EventEmitter
       const { body } = req;
 
       if (body.action === 'pause' || body.action === 'resume') {
-        await sql`UPDATE matches SET paused = ${body.action === 'pause'} WHERE id = ${DEMO_MATCH_ID}`;
+        await sql`UPDATE matches SET paused = ${body.action === 'pause'}, paused_at = now() WHERE id = ${DEMO_MATCH_ID}`;
       } else if (body.action === 'speed') {
         await sql`UPDATE matches SET sim_speed_ms = ${body.speed_ms} WHERE id = ${DEMO_MATCH_ID}`;
       } else if (body.action === 'next') {
@@ -45,6 +45,7 @@ export function simulateRoutes(app: FastifyInstance, sql: Sql, bus: EventEmitter
       }
 
       const [match] = await sql`SELECT paused, sim_speed_ms AS speed_ms, cycle FROM matches WHERE id = ${DEMO_MATCH_ID}`;
+      bus.emit(DEMO_MATCH_ID, { type: 'match_status', paused: match.paused, cycle: match.cycle });
       return match;
     },
   );

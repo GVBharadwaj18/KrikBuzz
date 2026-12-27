@@ -1,9 +1,11 @@
 import { oversString, type MatchState } from '@krikbuzz/shared';
 import type { FastifyInstance } from 'fastify';
+import type { Redis } from 'ioredis';
 import type { Sql } from 'postgres';
 import webpush from 'web-push';
 import { clientIp } from './auth.js';
 import type { BallRow } from './balls.js';
+import { limited, SlidingWindow } from './rateLimit.js';
 
 const BATCH = 100;
 
@@ -17,7 +19,7 @@ function vapid() {
   return publicKey && privateKey ? { publicKey, privateKey, subject: VAPID_SUBJECT || 'https://krikbuzz-7vyq.onrender.com' } : null;
 }
 
-export async function pushRoutes(app: FastifyInstance, { sql }: { sql: Sql }) {
+export function pushRoutes(app: FastifyInstance, sql: Sql, redis?: Redis) {
   /** null: alerts are not set up here, so the page hides the button. */
   app.get('/api/push/key', async () => ({ key: vapid()?.publicKey ?? null }));
 
@@ -40,7 +42,7 @@ export async function pushRoutes(app: FastifyInstance, { sql }: { sql: Sql }) {
           },
         },
       },
-      config: { rateLimit: { max: 10, timeWindow: '1 minute', keyGenerator: clientIp } },
+      preHandler: limited(new SlidingWindow('push', 10, 60_000, redis), clientIp),
     },
     async (req, reply) => {
       const { endpoint, keys } = req.body;

@@ -1,6 +1,6 @@
 import { currentInnings, scorecard, type Ball, type MatchState } from '@krikbuzz/shared';
 import { useState } from 'react';
-import type { LiveBall, Match, Summary } from './live.js';
+import type { LastMatch, LiveBall, Match, Summary } from './live.js';
 
 const EXTRA_NAMES = { wd: 'wide', nb: 'no-ball', b: 'byes', lb: 'leg byes' };
 
@@ -102,6 +102,16 @@ export function Summaries({ match, summaries }: { match: Match; summaries: Summa
       <ul>{s.highlights.map((line) => <li key={line}>{line}</li>)}</ul>
     </section>
   ));
+}
+
+export function LastResult({ last }: { last: LastMatch | null }) {
+  return last && (
+    <section className="panel summary">
+      <h2>Last match: {last.title}</h2>
+      <p>{last.summary}</p>
+      <ul>{last.highlights.map((line) => <li key={line}>{line}</li>)}</ul>
+    </section>
+  );
 }
 
 const FEED_SIZE = 30;

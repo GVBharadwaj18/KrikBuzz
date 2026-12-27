@@ -13,6 +13,7 @@ import { replayFor } from './replays.js';
 const MAX_BACKOFF_MS = 5000;
 const IDLE_CHECK_MS = 250;
 const PAUSED_CHECK_MS = 1000;
+const MAX_PAUSE = '5 minutes'; // Long enough to show something, too short to leave the match dead.
 
 /** Rebuilds the match from its saved balls, so a restart carries on where it stopped. */
 async function load(sql: ISql) {
@@ -88,13 +89,13 @@ export async function bowlNow(sql: Sql, bus: EventEmitter, log: FastifyBaseLogge
   announce(sql, bus, log, game);
 }
 
-type Options = { isWatching: () => boolean; breakMs?: number };
+type Options = { isWatching: () => boolean };
 
 /**
  * Replays the demo matches while someone is watching: save a ball, publish it, wait. One sequential
  * loop, so the next ball is never worked out until this one is saved, and `seq` cannot have a hole.
  */
-export async function runSimulator(sql: Sql, bus: EventEmitter, log: FastifyBaseLogger, signal: AbortSignal, { isWatching, breakMs = 20_000 }: Options) {
+export async function runSimulator(sql: Sql, bus: EventEmitter, log: FastifyBaseLogger, signal: AbortSignal, { isWatching }: Options) {
   let game: Game | null = null;
   let failures = 0;
 
@@ -116,7 +117,7 @@ export async function runSimulator(sql: Sql, bus: EventEmitter, log: FastifyBase
       }
 
       if (matchResult(game.state)) {
-        await sleep(breakMs, undefined, { signal });
+        // At once: the pause after the last ball has passed, and there is a ball at least every 3 seconds.
         await startCycle(sql, game.cycle);
         game = null;
         continue;
@@ -130,7 +131,12 @@ export async function runSimulator(sql: Sql, bus: EventEmitter, log: FastifyBase
       });
       if (!saved) {
         game = null; // Paused or reset: look again from the saved state.
-        if (match.paused) await sleep(PAUSED_CHECK_MS, undefined, { signal });
+        if (match.paused) {
+          const [resumed] = await sql`
+            UPDATE matches SET paused = false WHERE id = ${DEMO_MATCH_ID} AND paused AND paused_at < now() - ${MAX_PAUSE}::interval RETURNING cycle`;
+          if (resumed) bus.emit(DEMO_MATCH_ID, { type: 'match_status', paused: false, cycle: resumed.cycle });
+          else await sleep(PAUSED_CHECK_MS, undefined, { signal });
+        }
         continue;
       }
       game = saved;

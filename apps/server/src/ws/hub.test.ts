@@ -41,7 +41,7 @@ beforeAll(async () => {
   const bus = new EventEmitter();
   const audience = new Audience(50);
   app = await startServer(bus, audience);
-  running = runSimulator(sql, bus, app.log, stop.signal, { isWatching: audience.isWatching, breakMs: 10 });
+  running = runSimulator(sql, bus, app.log, stop.signal, { isWatching: audience.isWatching });
 });
 afterAll(async () => {
   stop.abort();
@@ -103,7 +103,7 @@ it('has no gap when another server is bowling the same match', async () => {
   const audience = new Audience(50);
   const other = await startServer(bus, audience);
   const stopOther = new AbortController();
-  const otherRunning = runSimulator(sql, bus, other.log, stopOther.signal, { isWatching: audience.isWatching, breakMs: 10 });
+  const otherRunning = runSimulator(sql, bus, other.log, stopOther.signal, { isWatching: audience.isWatching });
 
   const here = connect('matchId=demo&since=0');
   const there = connect('matchId=demo&since=0', other);

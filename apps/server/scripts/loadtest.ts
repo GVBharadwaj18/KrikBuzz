@@ -15,6 +15,20 @@ const { values } = parseArgs({
 const clients = Number(values.clients);
 const OFFLINE_MS = 10_000;
 
+/** How far this computer's clock is behind the server's. The Date header has whole seconds only, so this waits for one to begin. */
+async function clockOffset() {
+  const health = new URL('/api/health', values.url.replace(/^ws/, 'http'));
+  let previous = '';
+  for (;;) {
+    const asked = Date.now();
+    const date = (await fetch(health, { cache: 'no-store' })).headers.get('date')!;
+    if (previous && date !== previous) return Date.parse(date) - (asked + Date.now()) / 2;
+    previous = date;
+    await sleep(20);
+  }
+}
+const offset = await clockOffset();
+
 function watch(since?: number) {
   const balls: { seq: number; latency: number }[] = [];
   const viewer = { balls, joinedAt: 0 };
@@ -22,8 +36,7 @@ function watch(since?: number) {
   ws.on('message', (data) => {
     const message = JSON.parse(String(data));
     if (message.type === 'hello') viewer.joinedAt = message.latest_seq;
-    // shortcut: compares two clocks, so against a remote server any clock difference shows up as latency.
-    if (message.type === 'ball') balls.push({ seq: message.seq, latency: Date.now() - Date.parse(message.ts) });
+    if (message.type === 'ball') balls.push({ seq: message.seq, latency: Math.round(Date.now() + offset - Date.parse(message.ts)) });
   });
   const ready = new Promise<void>((resolve, reject) => ws.once('message', () => resolve()).once('error', reject));
   return Object.assign(viewer, { ws, ready });
@@ -37,7 +50,7 @@ const dropout = watch();
 const viewers = Array.from({ length: clients }, () => watch());
 await Promise.all([dropout, ...viewers].map((v) => v.ready));
 const steady = Date.now();
-console.log(`${clients} viewers connected to ${values.url}`);
+console.log(`${clients} viewers connected to ${values.url}. Clock difference corrected: ${Math.round(offset)} ms`);
 
 await sleep(6000);
 dropout.ws.close();
