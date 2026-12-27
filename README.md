@@ -91,6 +91,9 @@ The demo match replays the 2024, 2025 and 2026 IPL finals. They are finished mat
 Contains information from [Cricsheet](https://cricsheet.org), which is made available under the
 [ODC Attribution License](https://opendatacommons.org/licenses/by/1-0/).
 
+The typeface is [Archivo](https://github.com/Omnibus-Type/Archivo), under the
+[SIL Open Font License](apps/web/public/archivo-LICENSE.txt).
+
 ## AI usage log
 
 **In the product**

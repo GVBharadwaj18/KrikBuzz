@@ -3,7 +3,7 @@ import type { Session } from './Account.js';
 import { api, ApiError } from './api.js';
 import type { ChatMessage, Live } from './live.js';
 
-export function Chat({ live, messages, session }: { live: Live; messages: ChatMessage[] | null; session: Session }) {
+export function Chat({ live, messages, session, shown }: { live: Live; messages: ChatMessage[] | null; session: Session; shown: boolean }) {
   const { token, user } = session;
   const [text, setText] = useState('');
   const [error, setError] = useState('');
@@ -15,7 +15,7 @@ export function Chat({ live, messages, session }: { live: Live; messages: ChatMe
   // Follow new messages, unless the fan has scrolled up to read.
   useEffect(() => {
     if (atBottom.current && list.current) list.current.scrollTop = list.current.scrollHeight;
-  }, [messages]);
+  }, [messages, shown]);
 
   async function send(event: FormEvent) {
     event.preventDefault();

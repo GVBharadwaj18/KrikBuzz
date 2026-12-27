@@ -1,6 +1,9 @@
 import { currentInnings, dismissal, milestones, scorecard, type Ball, type MatchState } from '@krikbuzz/shared';
 import { useMemo, useState } from 'react';
 import type { LastMatch, LiveBall, Match, Summary } from './live.js';
+import type { Prediction } from './Predict.js';
+import { oversOf, Skyline } from './Skyline.js';
+import { kitStyle } from './teams.js';
 
 const EXTRA_NAMES = { wd: 'wide', nb: 'no-ball', b: 'byes', lb: 'leg byes' };
 
@@ -27,22 +30,7 @@ function BallMark({ ball }: { ball: Ball }) {
 export const useMilestones = (balls: LiveBall[]) =>
   useMemo(() => new Map(milestones(balls).flatMap((text, i) => (text ? [[balls[i].seq, text] as const] : []))), [balls]);
 
-/** Painted number plates, like a ground's hand-operated scoreboard. */
-function Plates({ label, value, big }: { label: string; value: string; big?: boolean }) {
-  return (
-    <div className={big ? 'plates big' : 'plates'}>
-      <dt>{label}</dt>
-      <dd>
-        <span className="sr-only">{value}</span>
-        {[...value].map((char, i) => (
-          <span key={`${i}${char}`} className={/\d/.test(char) ? 'plate' : 'plate thin'} aria-hidden="true">{char}</span>
-        ))}
-      </dd>
-    </div>
-  );
-}
-
-export function Scoreboard({ match, state, balls, milestone }: { match: Match; state: MatchState; balls: LiveBall[]; milestone: string | null }) {
+export function Scoreboard({ match, state, balls, milestone, picks }: { match: Match; state: MatchState; balls: LiveBall[]; milestone: string | null; picks: Prediction[] }) {
   const { innings, target, projected, powerplay, required_rate, result } = scorecard(state);
   const now = innings[innings.length - 1];
   const inn = currentInnings(state);
@@ -55,47 +43,59 @@ export function Scoreboard({ match, state, balls, milestone }: { match: Match; s
   let story = match.toss ?? `${match.team_a.name} batted first`;
   if (result) story = result;
   else if (milestone) story = `${milestone}!`;
+  else if (last?.wicket) story = `Out! ${last.wicket.player_out} ${dismissal(last.wicket.type, last.bowler, last.wicket.fielders)}`;
   else if (target) story = `${now.team} need ${target - now.runs} from ${ballsLeft} ball${ballsLeft === 1 ? '' : 's'}`;
   else if (last) story = projected ? `Heading for ${projected} at this run rate` : `Partnership ${now.partnership.runs} off ${now.partnership.balls}`;
 
   return (
-    <section className="board" aria-label="Scoreboard">
-      <p className="title">
-        <span>{match.title}</span> <span className="tag">Replay</span>
-        {match.paused && <span className="tag">Paused</span>}
-        {match.venue && <span className="where">{match.venue}, {match.date}</span>}
-      </p>
-      <h2>{now.team} {powerplay && <span className="tag">Powerplay</span>}</h2>
-      <dl className="numbers">
-        <Plates label="Total" value={String(now.runs)} big />
-        <Plates label="Wickets" value={String(now.wkts)} big />
-        <Plates label="Overs" value={now.overs} />
-        {target ? <Plates label="Target" value={String(target)} /> : <Plates label="Run rate" value={now.run_rate.toFixed(2)} />}
-        {required_rate !== null && <Plates label="Needed / over" value={required_rate.toFixed(2)} />}
-      </dl>
-      <p className={result ? 'story result' : 'story'}>{story}</p>
-      {!result && (
-        <ul className="crease">
-          {atCrease.map((b) => (
-            <li key={b.name}>
-              <span>{b.name}{b.name === inn.striker && <span className="strike"> batting</span>}</span>
-              <span className="num">{b.runs} <small>({b.balls})</small></span>
-            </li>
-          ))}
-          {bowler && (
-            <li>
-              <span>{bowler.name}<span className="strike"> bowling</span></span>
-              <span className="num">{bowler.wkts}/{bowler.runs} <small>({bowler.overs})</small></span>
-            </li>
-          )}
-        </ul>
-      )}
-      {thisOver.length > 0 && (
-        <div className="over">
-          <span>Over {last!.over}</span>
-          <ol>{thisOver.map((ball) => <li key={ball.seq}><BallMark ball={ball} /></li>)}</ol>
+    <section className="board" aria-label="Scoreboard" style={kitStyle(now.team)}>
+      <div className="inside">
+        <p className="event">
+          {match.title.split(', ').at(-1)} <span className="tag">Replay</span>
+          {match.paused && <span className="tag">Paused</span>}
+          {powerplay && <span className="tag">Powerplay</span>}
+          {match.venue && <span className="where">{match.venue}, {match.date}</span>}
+        </p>
+        <div className="score">
+          <h2>{now.team}</h2>
+          <p className="against">
+            {target ? <>chasing {target} to beat {innings[0].team}</> : <>batting first against {inn.bowling.name}</>}
+          </p>
+          <p className="total">
+            <span className="sr-only">{now.runs} for {now.wkts}</span>
+            <span aria-hidden="true">{now.runs}<span>/{now.wkts}</span></span>
+          </p>
+          <dl className="numbers">
+            <div><dt>Overs</dt><dd>{now.overs}</dd></div>
+            <div><dt>Run rate</dt><dd>{now.run_rate.toFixed(2)}</dd></div>
+            {required_rate !== null && <div><dt>Needed</dt><dd>{required_rate.toFixed(2)}</dd></div>}
+          </dl>
+          <p className={result ? 'story result' : 'story'}>{story}</p>
         </div>
-      )}
+        <Skyline balls={balls} innings={innings.length} picks={picks} firstTeam={match.team_a.name} />
+        {!result && (
+          <ul className="crease">
+            {atCrease.map((b) => (
+              <li key={b.name} className={b.name === inn.striker ? 'striker' : undefined}>
+                <span>{b.name}{b.name === inn.striker && <small> on strike</small>}</span>
+                <span className="num">{b.runs} <small>({b.balls})</small></span>
+              </li>
+            ))}
+            {bowler && (
+              <li className="bowler">
+                <span>{bowler.name}<small> bowling</small></span>
+                <span className="num">{bowler.wkts}/{bowler.runs} <small>({bowler.overs})</small></span>
+              </li>
+            )}
+          </ul>
+        )}
+        {thisOver.length > 0 && (
+          <div className="over">
+            <span>Over {last!.over}</span>
+            <ol>{thisOver.map((ball) => <li key={ball.seq}><BallMark ball={ball} /></li>)}</ol>
+          </div>
+        )}
+      </div>
     </section>
   );
 }
@@ -126,18 +126,19 @@ const FEED_SIZE = 30;
 export function Feed({ balls, reached }: { balls: LiveBall[]; reached: Map<number, string> }) {
   const [size, setSize] = useState(FEED_SIZE);
   const shown = balls.slice(-size).reverse();
+  const overs = [oversOf(balls, 1), oversOf(balls, 2)];
   return (
     <section className="panel" id="feed">
-      <h2>Ball by ball</h2>
+      <h2 className="narrow">Ball by ball</h2>
       {!balls.length && <p className="empty">The first ball is on its way.</p>}
       <ol className="feed">
         {shown.map((ball) => {
           const overDone = ball.legal && ball.ball_in_over === 6;
           return (
-            <li key={ball.seq}>
+            <li key={ball.seq} className={outcome(ball).kind}>
               {overDone && (
                 <p className="over-end">
-                  End of over {ball.over} <span>{ball.score_runs}/{ball.score_wkts}</span>
+                  End of over {ball.over}, {overs[ball.innings - 1][ball.over - 1].runs} runs <span>{ball.score_runs}/{ball.score_wkts}</span>
                 </p>
               )}
               <div className="ball">
@@ -163,10 +164,10 @@ export function Scorecard({ state, toss }: { state: MatchState; toss?: string })
   const { innings } = scorecard(state);
   return (
     <section className="panel" id="card">
-      <h2>Scorecard</h2>
+      <h2 className="narrow">Scorecard</h2>
       {toss && <p className="hint">{toss}.</p>}
       {innings.map((inn, i) => (
-        <details key={i} open={i === innings.length - 1}>
+        <details key={i} open={i === innings.length - 1} style={kitStyle(inn.team)}>
           <summary>{inn.team} <span className="num">{inn.runs}/{inn.wkts} ({inn.overs})</span></summary>
           <table>
             <thead><tr><th scope="col">Batter</th><th scope="col">R</th><th scope="col">B</th><th scope="col">4s</th><th scope="col">6s</th><th scope="col">SR</th></tr></thead>

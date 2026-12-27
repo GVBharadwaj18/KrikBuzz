@@ -1,15 +1,14 @@
 import { BUCKETS, matchResult, nextOver, type Bucket, type MatchState } from '@krikbuzz/shared';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import type { Session } from './Account.js';
 import { api, ApiError } from './api.js';
 import type { Leader, Live, LiveBall, Match } from './live.js';
 
-type Prediction = { id: number; cycle: number; innings: number; over: number; bucket: Bucket; points: number | null };
-type Props = { live: Live; match: Match; state: MatchState; balls: LiveBall[]; leaderboard: Leader[] | null; session: Session };
+export type Prediction = { id: number; cycle: number; innings: number; over: number; bucket: Bucket; points: number | null };
+type Props = { live: Live; match: Match; state: MatchState; balls: LiveBall[]; leaderboard: Leader[] | null; session: Session; mine: Prediction[]; setMine: Dispatch<SetStateAction<Prediction[]>> };
 
-export function Predict({ live, match, state, balls, leaderboard, session }: Props) {
+export function Predict({ live, match, state, balls, leaderboard, session, mine, setMine }: Props) {
   const { token } = session;
-  const [mine, setMine] = useState<Prediction[]>([]);
   const [error, setError] = useState('');
   const [sending, setSending] = useState<Bucket | null>(null);
 
@@ -65,6 +64,7 @@ export function Predict({ live, match, state, balls, leaderboard, session }: Pro
           <div className="buckets" role="group" aria-label={`Runs in over ${open.over}`}>
             {BUCKETS.map((bucket) => (
               <button key={bucket} aria-pressed={picked?.bucket === bucket} disabled={!!picked || sending !== null} onClick={() => send(bucket)}>
+                <span className={`height h${BUCKETS.indexOf(bucket)}`} aria-hidden="true" />
                 {bucket}
               </button>
             ))}

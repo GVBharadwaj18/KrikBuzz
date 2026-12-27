@@ -1,4 +1,4 @@
-import { matchResult, oversString } from '@krikbuzz/shared';
+import { currentInnings, matchResult, oversString } from '@krikbuzz/shared';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Account, useSession } from './Account.js';
 import { Admin } from './Admin.js';
@@ -7,10 +7,15 @@ import { Ask } from './Ask.js';
 import { Chat } from './Chat.js';
 import { followMatch, type View } from './live.js';
 import { Feed, LastResult, Scoreboard, Scorecard, Summaries, useMilestones } from './Match.js';
-import { Leaderboard, Predict } from './Predict.js';
+import { Leaderboard, Predict, type Prediction } from './Predict.js';
 import { loadSaved, save } from './saved.js';
+import { kitOf, kitStyle } from './teams.js';
 
 const live = followMatch(location.origin);
+
+/** On a phone each is a screen of its own. Wider, they stand side by side and only the scorecard is switched to. */
+const TABS = [['live', 'Live'], ['card', 'Scorecard'], ['chat', 'Chat'], ['ask', 'Ask'], ['leaders', 'Leaders']] as const;
+type Tab = (typeof TABS)[number][0];
 
 function Pill({ connection, behind }: View) {
   const [kind, text] =
@@ -103,41 +108,77 @@ export function App() {
   const { match, state } = view;
   const reached = useMilestones(view.balls);
   const milestone = reached.get(view.balls.at(-1)?.seq ?? 0) ?? null;
+  const [picks, setPicks] = useState<Prediction[]>([]);
+  const [tab, setTab] = useState<Tab>('live');
+  const [boardGone, setBoardGone] = useState(false);
+  const board = useRef<HTMLDivElement>(null);
   // Not a 0/0 board while the balls so far are still on their way.
-  const scoreKnown = view.balls.length > 0 || (view.connection === 'live' && !view.behind);
+  const ready = !!match && !!state && (view.balls.length > 0 || (view.connection === 'live' && !view.behind));
+
+  // Once the board has scrolled away, the score moves into the header.
+  useEffect(() => {
+    if (!board.current) return;
+    const watcher = new IntersectionObserver(([entry]) => setBoardGone(!entry.isIntersecting), { rootMargin: '-120px 0px 0px' });
+    watcher.observe(board.current);
+    return () => watcher.disconnect();
+  }, [ready]);
+
+  function show(next: Tab) {
+    setTab(next);
+    // After the new section is drawn. "Live" is the match itself, so it starts at the board.
+    requestAnimationFrame(() => (next === 'live' ? window.scrollTo(0, 0) : document.getElementById('sections')?.scrollIntoView()));
+  }
+  const section = (name: Tab) => `tab tab-${name}${name === tab ? ' on' : ''}`;
+  const now = state && currentInnings(state);
+
   return (
     <>
       <header className="top">
-        <h1>Krikbuzz <em>Live</em></h1>
+        <h1 className={boardGone && ready ? 'sr-only' : undefined}>Krikbuzz Live</h1>
+        {boardGone && ready && now && (
+          <button className="mini" style={kitStyle(now.batting.name)} onClick={() => window.scrollTo(0, 0)} aria-label="Back to the scoreboard">
+            {kitOf(now.batting.name).short} <strong>{now.runs}/{now.wkts}</strong> <small>({oversString(now.legal_balls)})</small>
+          </button>
+        )}
         <Pill {...view} />
         <Account session={session} />
       </header>
       <Announcer {...view} milestone={milestone} />
       <OfflineBanner {...view} />
-      {match && state && scoreKnown ? (
+      {ready ? (
         <main>
-          <Scoreboard match={match} state={state} balls={view.balls} milestone={milestone} />
-          <nav className="jump" aria-label="Sections">
-            <a href="#feed">Balls</a>
-            <a href="#predict">Predict</a>
-            <a href="#ask">Ask</a>
-            <a href="#chat">Chat</a>
-            <a href="#card">Card</a>
+          <div ref={board}><Scoreboard match={match} state={state} balls={view.balls} milestone={milestone} picks={picks.filter((p) => p.cycle === match.cycle)} /></div>
+          <nav className="tabs" aria-label="Sections">
+            {TABS.map(([name, label]) => (
+              <button key={name} aria-current={tab === name ? 'true' : undefined} onClick={() => show(name)}>{label}</button>
+            ))}
           </nav>
-          {session.user?.role === 'admin' && <Admin url={live.url} paused={match.paused} session={session} />}
-          <div className="columns">
-            <div>
-              <Summaries match={match} summaries={view.summaries} />
-              <Feed balls={view.balls} reached={reached} />
-              <Scorecard state={state} toss={match.toss} />
-              <LastResult last={view.lastMatch} />
+          <div className="columns" id="sections" data-tab={tab}>
+            <div className="game">
+              <div className={section('live')}>
+                {session.user?.role === 'admin' && <Admin url={live.url} paused={match.paused} session={session} />}
+                <Predict live={live} match={match} state={state} balls={view.balls} leaderboard={view.leaderboard} session={session} mine={picks} setMine={setPicks} />
+                <Alerts />
+              </div>
+              <div className={section('leaders')}><Leaderboard rows={view.leaderboard} me={session.user?.id} /></div>
             </div>
-            <div>
-              <Predict live={live} match={match} state={state} balls={view.balls} leaderboard={view.leaderboard} session={session} />
-              <Alerts />
-              <Ask url={live.url} />
-              <Chat live={live} messages={view.chat} session={session} />
-              <Leaderboard rows={view.leaderboard} me={session.user?.id} />
+            <div className="match">
+              <div className="switch" role="group" aria-label="Match view">
+                <button aria-pressed={tab !== 'card'} onClick={() => setTab('live')}>Ball by ball</button>
+                <button aria-pressed={tab === 'card'} onClick={() => setTab('card')}>Scorecard</button>
+              </div>
+              <div className={section('live')}>
+                <Summaries match={match} summaries={view.summaries} />
+                <Feed balls={view.balls} reached={reached} />
+              </div>
+              <div className={section('card')}>
+                <Scorecard state={state} toss={match.toss} />
+                <LastResult last={view.lastMatch} />
+              </div>
+            </div>
+            <div className="crowd">
+              <div className={section('ask')}><Ask url={live.url} /></div>
+              <div className={section('chat')}><Chat live={live} messages={view.chat} session={session} shown={tab === 'chat'} /></div>
             </div>
           </div>
         </main>
