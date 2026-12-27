@@ -25,7 +25,8 @@ self.addEventListener('fetch', (event) => {
   if (request.mode === 'navigate') {
     const page = fetch(request);
     if (pathname === '/') event.waitUntil(page.then((res) => res.ok && keep(res.clone())).catch(() => {}));
-    event.respondWith(page.catch(() => caches.match('/')));
+    // A server that is restarting answers with its host's error page: the kept app is better.
+    event.respondWith(page.then(async (res) => (res.status >= 500 && (await caches.match('/'))) || res, () => caches.match('/')));
   } else event.respondWith(caches.match(request).then((kept) => kept ?? fetch(request)));
 });
 

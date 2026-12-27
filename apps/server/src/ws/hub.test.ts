@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import type { AddressInfo } from 'node:net';
+import { connect as openSocket, type AddressInfo } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { FastifyInstance } from 'fastify';
 import type { Sql } from 'postgres';
@@ -153,3 +153,40 @@ it('refuses an unknown match, a bad `since` and other paths', async () => {
   expect(await status('matchId=nope')).toBe(404);
   for (const since of ['-1', 'abc', '99999999999']) expect(await status(`matchId=demo&since=${since}`)).toBe(400);
 });
+
+it('survives an upgrade request whose address is not a valid one', async () => {
+  const { port } = app.server.address() as AddressInfo;
+  const reply = await new Promise<string>((resolve, reject) => {
+    const socket = openSocket(port, 'localhost', () => socket.write('GET // HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n'));
+    socket.once('data', (data) => resolve(String(data))).on('error', reject);
+    socket.setTimeout(3000, () => socket.destroy(new Error('no answer')));
+  });
+  expect(reply).toContain('404');
+});
+
+it('tells a viewer about a pause or summary sent while their page was still loading', async () => {
+  const bus = new EventEmitter();
+  const server = await startServer(bus, new Audience(50));
+  bus.emit('demo', { type: 'match_status', paused: true, cycle: 1 });
+  bus.emit('demo', { type: 'summary', cycle: 1, innings: 1, summary: 'A fine start', highlights: [] });
+  const viewer = connect('matchId=demo', server);
+  await vi.waitFor(() => expect(viewer.messages.map((m) => m.type)).toEqual(['hello', 'match_status', 'summary']));
+  viewer.ws.close();
+  await server.close();
+});
+
+it('speaks to the page often, so a dead connection is noticed soon', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  try {
+    const server = await startServer(new EventEmitter(), new Audience(50));
+    const viewer = connect('matchId=demo', server);
+    await new Promise((resolve) => viewer.ws.once('message', resolve));
+    vi.advanceTimersByTime(8000);
+    const next = await new Promise((resolve) => viewer.ws.once('message', (data) => resolve(String(data))));
+    expect(next).toBe('{"type":"heartbeat"}');
+    viewer.ws.close();
+    await server.close();
+  } finally {
+    vi.useRealTimers();
+  }
+}, 5000);

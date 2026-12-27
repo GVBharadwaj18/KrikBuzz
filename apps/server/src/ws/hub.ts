@@ -10,6 +10,8 @@ const RING_SIZE = 500; // About 20 minutes of balls: reconnects this recent neve
 const PAGE_SIZE = 1000;
 const MAX_BUFFERED_BYTES = 1024 * 1024;
 const HEARTBEAT_MS = 25_000;
+const SPEAK_MS = 8000; // The page takes 20 seconds of silence for a dead connection.
+const RECENT_MS = 15_000; // Longer than a page takes to load the match and then connect.
 // A connection somebody forgot would keep the match playing for days. A page in use reconnects by itself, missing nothing.
 const MAX_CONNECTION_MS = 2 * 60 * 60_000;
 const MAX_SEQ = 2147483647; // Postgres integer limit.
@@ -24,6 +26,8 @@ export function attachHub(app: FastifyInstance, sql: Sql, bus: EventEmitter, aud
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 }); // Clients only listen.
   const clients = new Set<Client>();
   const ring: { seq: number; data: string }[] = [];
+  /** Pauses and summaries have no `seq` to catch up by, so a page that was still loading would miss them. */
+  let recent: { at: number; data: string }[] = [];
 
   function send(client: Client, { seq, data }: Outgoing) {
     if (seq !== undefined) {
@@ -50,6 +54,9 @@ export function attachHub(app: FastifyInstance, sql: Sql, bus: EventEmitter, aud
       // So that a viewer who reconnects gets the ball with its commentary.
       const ball = ring.find(({ seq }) => seq === message.seq);
       if (ball) ball.data = JSON.stringify({ ...JSON.parse(ball.data), commentary: message.text });
+    }
+    if (message.type === 'match_status' || message.type === 'summary') {
+      recent = [...recent.filter(({ at }) => at > Date.now() - RECENT_MS), { at: Date.now(), data: out.data }];
     }
     for (const client of clients) {
       if (client.queue) client.queue.push(out);
@@ -103,6 +110,7 @@ export function attachHub(app: FastifyInstance, sql: Sql, bus: EventEmitter, aud
       latest = row.seq as number;
     }
     client.ws.send(JSON.stringify({ type: 'hello', match_id: DEMO_MATCH_ID, latest_seq: latest }));
+    for (const { at, data } of recent) if (at > Date.now() - RECENT_MS) client.ws.send(data);
     client.lastSeq = Math.min(since ?? latest, latest);
   }
 
@@ -110,9 +118,10 @@ export function attachHub(app: FastifyInstance, sql: Sql, bus: EventEmitter, aud
     const reject = (status: string) => socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
     socket.on('error', () => socket.destroy());
 
-    const { pathname, searchParams } = new URL(req.url ?? '/', 'http://localhost');
-    if (pathname !== '/ws' || searchParams.get('matchId') !== DEMO_MATCH_ID) return reject('404 Not Found');
-    const since = searchParams.get('since') || null;
+    // Not `new URL`: it throws on an address like "//", and an error here would stop the server.
+    const url = URL.parse(req.url ?? '/', 'http://localhost');
+    if (url?.pathname !== '/ws' || url.searchParams.get('matchId') !== DEMO_MATCH_ID) return reject('404 Not Found');
+    const since = url.searchParams.get('since') || null;
     if (since !== null && (!/^\d+$/.test(since) || Number(since) > MAX_SEQ)) return reject('400 Bad Request');
 
     wss.handleUpgrade(req, socket, head, (ws) => {
@@ -139,13 +148,16 @@ export function attachHub(app: FastifyInstance, sql: Sql, bus: EventEmitter, aud
       }
       client.alive = false;
       client.ws.ping();
-      // Browsers hide pings from the page, so it also gets a message: silence means its connection is dead.
-      client.ws.send('{"type":"heartbeat"}');
     }
   }, HEARTBEAT_MS);
+  // Browsers hide pings from the page, so it also gets a message: silence means its connection is dead.
+  const speak = setInterval(() => {
+    for (const { ws } of clients) ws.send('{"type":"heartbeat"}');
+  }, SPEAK_MS);
 
   app.addHook('preClose', async () => {
     clearInterval(heartbeat);
+    clearInterval(speak);
     bus.off(DEMO_MATCH_ID, onMessage);
     for (const { ws } of clients) ws.terminate();
   });

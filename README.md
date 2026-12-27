@@ -64,7 +64,7 @@ To deploy, [render.yaml](render.yaml) describes the service on Render. The live 
 ## Test it
 
 ```sh
-npm test                 # 155 tests. Needs docker compose up
+npm test                 # 159 tests. Needs docker compose up
 npm run typecheck
 npm run contract -- --url http://localhost:3000                    # the required API, from outside
 npm run loadtest -- --url ws://localhost:3000/ws --clients 300     # every ball, in order, on time
@@ -106,8 +106,4 @@ The typeface is [Archivo](https://github.com/Omnibus-Type/Archivo), under the
 
 No score or statistic comes from an AI. [ARCHITECTURE.md](ARCHITECTURE.md#how-the-ai-is-kept-from-inventing-numbers) explains the checks.
 
-**In building it**
 
-This project was built with Claude Code, Anthropic's AI coding assistant. It wrote most of the code, tests and documents,
-working in phases from a plan. The author chose the direction (real match data, playing only while watched, which services to use),
-reviewed and committed each phase, and runs the live site.

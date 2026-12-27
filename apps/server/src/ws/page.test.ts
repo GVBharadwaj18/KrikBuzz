@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import type { AddressInfo } from 'node:net';
+import net, { type AddressInfo } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { applyBall, newMatch, type MatchState } from '@krikbuzz/shared';
 import type { FastifyInstance } from 'fastify';
@@ -111,6 +111,42 @@ it('lets go while nobody is looking, and has every ball after coming back', asyn
   }, 5000);
   page.stop();
 }, 20_000);
+
+it('replaces a connection that died while the device slept, as soon as it wakes', async () => {
+  await sql`UPDATE matches SET paused = false`;
+  const { port } = app.server.address() as AddressInfo;
+  // The open socket dies without closing. Everything after it works.
+  const open = new Set<net.Socket>();
+  let dead = new Set<net.Socket>();
+  const proxy = net.createServer((client) => {
+    const server = net.connect(port, 'localhost');
+    client.on('data', (data) => {
+      if (String(data).startsWith('GET /ws')) open.add(client);
+      if (!dead.has(client)) server.write(data);
+    }).on('error', () => {}).on('close', () => server.destroy());
+    server.on('data', (data) => !dead.has(client) && client.write(data)).on('error', () => {}).on('close', () => client.destroy());
+  });
+  await new Promise<void>((resolve) => proxy.listen(0, resolve));
+  const page = followMatch(`http://localhost:${(proxy.address() as AddressInfo).port}`);
+  page.connect();
+  await vi.waitFor(() => expect(page.getView().balls.length).toBeGreaterThan(3), 5000);
+  dead = new Set(open);
+  await sleep(200);
+  const stuck = page.getView().balls.at(-1)!.seq;
+  page.wake(); // Heard from a moment ago: nothing to replace yet.
+  expect(page.getView().connection).toBe('live');
+
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 30_000 });
+  try {
+    page.wake();
+  } finally {
+    vi.useRealTimers();
+  }
+  await vi.waitFor(() => expect(page.getView().balls.at(-1)!.seq).toBeGreaterThan(stuck), 3000);
+  expect(page.getView().connection).toBe('live');
+  page.stop();
+  proxy.close();
+}, 15_000);
 
 it('repeats a read or a prediction whose answer was lost, and the prediction counts once', async () => {
   const signup = await api<{ token: string }>(`${origin}/api/auth/signup`, { body: { email: 'fan@example.com', password: 'password', name: 'Fan' } });

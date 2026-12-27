@@ -107,7 +107,12 @@ The same steps run whenever the hub sees a jump in `seq`, for example when a mes
 
 The page does not simply trust this. Each ball carries the total after it, and the page compares that with its own total. On
 a gap or a mismatch it starts again from the server's record, so it never shows a wrong score. It retries with growing,
-random waits, and treats 40 seconds of silence as a dead connection (the server speaks at least every 25).
+random waits, and treats 20 seconds of silence as a dead connection (the server speaks at least every 8). A device that wakes
+from sleep checks this at once. After a short drop the page opens its socket first and reloads the match details second: a socket
+always gets a new connection, while a request can be sent down an old one that died in the same drop.
+
+Pauses and innings summaries have no `seq`. The hub keeps those of the last 15 seconds and sends them to every new connection, so
+one sent between the page loading the match and its socket opening is not lost.
 
 ## Predictions
 
