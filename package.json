@@ -16,7 +16,8 @@
     "test": "vitest run",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "loadtest": "tsx apps/server/scripts/loadtest.ts",
-    "postinstall": "patch-package"
+    "postinstall": "patch-package",
+    "prepare-ai": "tsx --env-file=.env apps/server/scripts/prepare-ai.ts"
   },
   "devDependencies": {
     "patch-package": "^8.0.1",

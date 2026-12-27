@@ -54,6 +54,12 @@ it('saves and publishes consecutive balls, and a restart carries on from the las
   expect([...new Set(published.map((m) => m.seq))]).toEqual(await seqs());
 });
 
+it('finishes the last ball if the server died right after saving it', async () => {
+  await sql`UPDATE balls SET commentary = NULL WHERE seq = (SELECT max(seq) FROM balls)`;
+  const [{ seq }] = await sql`SELECT max(seq) AS seq FROM balls`;
+  await simulateUntil(async () => (await sql`SELECT commentary FROM balls WHERE seq = ${seq}`)[0].commentary !== null);
+});
+
 it('survives losing its database connections with no hole in seq', async () => {
   const before = await count();
   let cut = false;

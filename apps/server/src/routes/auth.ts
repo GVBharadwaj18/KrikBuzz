@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import type { Sql } from 'postgres';
+import { clientIp } from '../auth.js';
 
 type User = { id: string; email: string; name: string; role: 'fan' | 'admin' };
 type Credentials = { email: string; password: string };
@@ -11,9 +12,6 @@ const password = { type: 'string', minLength: 6, maxLength: 72 };
 
 // Compared against when the email is unknown, so the response time does not reveal who has an account.
 const NO_USER_HASH = bcrypt.hashSync('no such user', 10);
-
-/** Render sits behind Cloudflare, which sets this header itself. Without it `req.ip` is the proxy. */
-const clientIp = (req: FastifyRequest) => String(req.headers['cf-connecting-ip'] ?? req.ip);
 
 export async function authRoutes(app: FastifyInstance, { sql }: { sql: Sql }) {
   const session = (user: User) => ({ token: app.jwt.sign({ sub: user.id, role: user.role }), user });

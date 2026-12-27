@@ -3,6 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { applyBall, DEMO_MATCH_ID, matchResult, newMatch, nextOver, toBall, type MatchState } from '@krikbuzz/shared';
 import type { FastifyBaseLogger } from 'fastify';
 import type { ISql, Sql } from 'postgres';
+import { addCommentary, addSummary } from '../ai/narrate.js';
 import { ballMessage, type BallRow } from '../balls.js';
 import { startCycle } from '../db/index.js';
 import { leaderboard, scoreFinishedOvers } from '../predictions.js';
@@ -24,12 +25,16 @@ async function load(sql: ISql) {
 
 type Game = Awaited<ReturnType<typeof load>>;
 
+/** One snapshot: a ball saved by another server between the reads in `load` would be bowled twice. */
+export const loadGame = (sql: Sql): Promise<Game> => sql.begin('isolation level repeatable read read only', load);
+
 /**
  * Locks the match until the transaction ends, so once a pause or reset has been answered no ball from
  * before it can still be saved. Weaker than FOR UPDATE, which would block predictions and chat.
+ * The timeout frees the lock if this server vanishes while holding it.
  */
 const lockMatch = async (tx: ISql) =>
-  (await tx`SELECT paused, cycle, sim_speed_ms FROM matches WHERE id = ${DEMO_MATCH_ID} FOR NO KEY UPDATE`)[0];
+  (await tx`SELECT paused, cycle, sim_speed_ms, set_config('idle_in_transaction_session_timeout', '10000', true) FROM matches WHERE id = ${DEMO_MATCH_ID} FOR NO KEY UPDATE`)[0];
 
 async function saveNextBall(tx: ISql, game: Game) {
   const ball = toBall(game.state, replayFor(game.cycle).balls[game.played]);
@@ -40,9 +45,10 @@ async function saveNextBall(tx: ISql, game: Game) {
   return { ...game, state, seq: last.seq, played: game.played + 1, last };
 }
 
-/** Tells everyone about a saved ball. Scoring runs on its own, so it can never hold up the next ball. */
-function announce(sql: Sql, bus: EventEmitter, log: FastifyBaseLogger, { state, last }: Game & { last: BallRow }) {
+/** Tells everyone about a saved ball. Commentary, scoring and summaries follow on their own, and never hold up the next ball. */
+function announce(sql: Sql, bus: EventEmitter, log: FastifyBaseLogger, { state, last, played }: Game & { last: BallRow }) {
   bus.emit(DEMO_MATCH_ID, ballMessage(last));
+  addCommentary(sql, bus, last, played - 1).catch((err) => log.error(err, 'commentary failed'));
 
   const done = matchResult(state) !== null;
   const next = done ? null : nextOver(last);
@@ -53,7 +59,10 @@ function announce(sql: Sql, bus: EventEmitter, log: FastifyBaseLogger, { state, 
     bus.emit(DEMO_MATCH_ID, { type: 'prediction_window', cycle, ...next, status: 'open' });
   }
 
-  const overEnded = done || state.innings.length > innings || (last.legal && last.legal_balls % 6 === 0);
+  const inningsEnded = done || state.innings.length > innings;
+  if (inningsEnded) addSummary(sql, bus, state, cycle, innings).catch((err) => log.error(err, 'summary failed'));
+
+  const overEnded = inningsEnded || (last.legal && last.legal_balls % 6 === 0);
   if (!overEnded) return;
   scoreFinishedOvers(sql)
     .then(async (scored) => {
@@ -95,10 +104,11 @@ export async function runSimulator(sql: Sql, bus: EventEmitter, log: FastifyBase
       const started = Date.now();
 
       if (!game) {
-        // One snapshot: a ball saved by another server between these reads would be bowled twice.
-        game = await sql.begin('isolation level repeatable read read only', load);
+        game = await loadGame(sql);
         // It may never have been announced here. The hub drops repeats and fills any gap before it.
-        if (game.last) bus.emit(DEMO_MATCH_ID, ballMessage(game.last));
+        if (game.last?.commentary) bus.emit(DEMO_MATCH_ID, ballMessage(game.last));
+        // No commentary: the server or its connection failed right after the save, so do all that follows a ball.
+        else if (game.last) announce(sql, bus, log, { ...game, last: game.last });
       }
 
       if (matchResult(game.state)) {

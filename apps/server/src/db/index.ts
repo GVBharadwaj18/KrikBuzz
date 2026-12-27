@@ -12,7 +12,8 @@ export function connect(databaseUrl: string) {
   url.searchParams.delete('channel_binding');
   return postgres(url.href, {
     connect_timeout: 10,
-    idle_timeout: 60,
+    // Must stay under the 20 s silence limit in patches/, which cuts a connection whose network has died.
+    idle_timeout: 15,
     // Only needed to send Postgres arrays, and it crashes the process if the connection drops during it.
     fetch_types: false,
     onnotice: () => {},

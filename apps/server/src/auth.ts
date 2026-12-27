@@ -24,3 +24,6 @@ export async function authenticate(req: FastifyRequest, reply: FastifyReply) {
 export async function requireAdmin(req: FastifyRequest, reply: FastifyReply) {
   if (req.user.role !== 'admin') return reply.code(403).send({ error: 'Admins only' });
 }
+
+/** Render sits behind Cloudflare, which sets this header itself. Without it `req.ip` is the proxy. */
+export const clientIp = (req: FastifyRequest) => String(req.headers['cf-connecting-ip'] ?? req.ip);

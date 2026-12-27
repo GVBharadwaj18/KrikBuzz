@@ -7,6 +7,7 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import { buildApp } from '../app.js';
 import { Audience } from '../audience.js';
+import { ballMessage, type BallRow } from '../balls.js';
 import { migrate, seed } from '../db/index.js';
 import { createTestDb } from '../db/testDb.js';
 import { runSimulator } from '../sim/simulator.js';
@@ -118,6 +119,18 @@ it('has no gap when another server is bowling the same match', async () => {
   await otherRunning;
   await other.close();
 }, 30_000);
+
+it('sends a returning viewer recent balls with their commentary', async () => {
+  const bus = new EventEmitter();
+  const server = await startServer(bus, new Audience(50));
+  const [row] = await sql`SELECT * FROM balls ORDER BY seq DESC LIMIT 1`;
+  bus.emit('demo', ballMessage({ ...(row as BallRow), commentary: null }));
+  bus.emit('demo', { type: 'commentary', seq: row.seq, text: 'What a shot' });
+  const viewer = connect(`matchId=demo&since=${row.seq - 1}`, server);
+  await vi.waitFor(() => expect(viewer.messages.at(-1)).toMatchObject({ type: 'ball', seq: row.seq, commentary: 'What a shot' }));
+  viewer.ws.close();
+  await server.close();
+});
 
 it('refuses an unknown match, a bad `since` and other paths', async () => {
   const status = (query: string) =>

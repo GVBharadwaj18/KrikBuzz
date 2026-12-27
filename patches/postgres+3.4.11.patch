@@ -1,8 +1,17 @@
 diff --git a/node_modules/postgres/src/connection.js b/node_modules/postgres/src/connection.js
-index bceefe8..2ee1af7 100644
+index bceefe8..966d1d4 100644
 --- a/node_modules/postgres/src/connection.js
 +++ b/node_modules/postgres/src/connection.js
-@@ -441,6 +441,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+@@ -373,6 +373,8 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+       statementCount = 1
+       lifeTimer.start()
+       socket.on('data', data)
++      const live = socket
++      live.setTimeout(20000, () => live.destroy(Errors.connection('CONNECTION_SILENT', options)))
+       keep_alive && socket.setKeepAlive && socket.setKeepAlive(true, 1000 * keep_alive)
+       const s = StartupMessage()
+       write(s)
+@@ -441,6 +443,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
      remaining = 0
      incomings = null
      clearImmediate(nextWriteTimer)

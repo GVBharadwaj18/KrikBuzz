@@ -106,9 +106,10 @@ it('scores 10, 3 or 0 when the over ends, and updates the leaderboard live', asy
     expect((await pointsFor(1)).map((p) => p.points)).toEqual(buckets.map((bucket) => scorePrediction(bucket, result))),
   );
 
-  await vi.waitFor(() => expect(messages.at(-1)!.type).toBe('leaderboard'));
+  const boards = () => messages.filter((m) => m.type === 'leaderboard');
+  await vi.waitFor(() => expect(boards()).toHaveLength(1));
   const board = (await app.inject('/api/matches/demo/leaderboard')).json().leaderboard;
-  expect(messages.at(-1).leaderboard).toEqual(board);
+  expect(boards()[0].leaderboard).toEqual(board);
   expect(board[0]).toEqual({ userId: expect.any(String), name: ['Asha', 'Ben', 'Chitra'][buckets.indexOf(result)], points: 10, rank: 1 });
   expect(board.map((row: { points: number }) => row.points)).toEqual(buckets.map((b) => scorePrediction(b, result)).sort((a, b) => b - a));
   expect((await app.inject('/api/matches/nope/leaderboard')).statusCode).toBe(404);

@@ -35,7 +35,7 @@ export function attachHub(app: FastifyInstance, sql: Sql, bus: EventEmitter, aud
 
   const isGap = (client: Client, { seq }: Outgoing) => seq !== undefined && seq > client.lastSeq + 1;
 
-  const onMessage = (message: { type: string; seq?: number }) => {
+  const onMessage = (message: { type: string; seq?: number; text?: string }) => {
     const out: Outgoing = { data: JSON.stringify(message) }; // Once, not once per client.
     if (message.type === 'ball') {
       out.seq = message.seq!;
@@ -43,6 +43,11 @@ export function attachHub(app: FastifyInstance, sql: Sql, bus: EventEmitter, aud
       if (out.seq > newest + 1) ring.length = 0; // Keep it free of gaps.
       if (out.seq > newest) ring.push({ seq: out.seq, data: out.data });
       if (ring.length > RING_SIZE) ring.shift();
+    }
+    if (message.type === 'commentary') {
+      // So that a viewer who reconnects gets the ball with its commentary.
+      const ball = ring.find(({ seq }) => seq === message.seq);
+      if (ball) ball.data = JSON.stringify({ ...JSON.parse(ball.data), commentary: message.text });
     }
     for (const client of clients) {
       if (client.queue) client.queue.push(out);
