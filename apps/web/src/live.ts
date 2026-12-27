@@ -1,0 +1,168 @@
+import { applyBall, DEMO_MATCH_ID, newMatch, type Ball, type MatchState, type Team } from '@krikbuzz/shared';
+import { api } from './api.js';
+
+export type LiveBall = Ball & { seq: number; cycle: number; commentary: string | null };
+export type Match = { id: string; title: string; status: string; paused: boolean; cycle: number; team_a: Team; team_b: Team; replay_from: number };
+export type Summary = { innings: number; summary: string; highlights: string[] };
+export type ChatMessage = { id: number; userId: string; name: string; text: string; ts: string };
+export type Leader = { userId: string; name: string; points: number; rank: number };
+
+export type View = {
+  connection: 'connecting' | 'live' | 'lost';
+  /** Balls being caught up on after a drop. Stays up for a moment, so it can be read. */
+  behind: number;
+  match: Match | null;
+  /** This match only, oldest first, with no gap. */
+  balls: LiveBall[];
+  state: MatchState | null;
+  summaries: Summary[];
+  /** null until loaded. */
+  chat: ChatMessage[] | null;
+  leaderboard: Leader[] | null;
+};
+
+const SILENCE_MS = 40_000; // The server says something at least every 25 seconds.
+const MAX_BACKOFF_MS = 10_000;
+const CATCH_UP_SHOWN_MS = 1500;
+const CHAT_SIZE = 100;
+
+export type Live = ReturnType<typeof followMatch>;
+
+/** Follows the match over WebSocket and keeps the page's copy complete, through any number of drops. */
+export function followMatch(origin: string) {
+  const url = `${origin}/api/matches/${DEMO_MATCH_ID}`;
+  let view: View = { connection: 'connecting', behind: 0, match: null, balls: [], state: null, summaries: [], chat: null, leaderboard: null };
+  const listeners = new Set<() => void>();
+  let ws: WebSocket | undefined;
+  let attempt = 0; // Anything started by an older attempt is ignored.
+  let failures = 0;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let silenceTimer: ReturnType<typeof setTimeout> | undefined;
+  let notifyTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function set(change: Partial<View>) {
+    view = { ...view, ...change };
+    // Hundreds of balls can arrive at once: draw them together.
+    notifyTimer ??= setTimeout(() => {
+      notifyTimer = undefined;
+      for (const listener of listeners) listener();
+    }, 16);
+  }
+
+  function stop() {
+    attempt += 1;
+    clearTimeout(retryTimer);
+    clearTimeout(silenceTimer);
+    ws?.close();
+    ws = undefined;
+  }
+
+  function lost() {
+    stop();
+    set({ connection: 'lost' });
+    // Spread out, so a server restart is not followed by everyone at the same instant.
+    const wait = Math.min(MAX_BACKOFF_MS, 500 * 2 ** failures++) * (0.5 + Math.random() / 2);
+    retryTimer = setTimeout(connect, wait);
+  }
+
+  /** `fresh` throws away the balls held and fetches them all again. */
+  async function connect(fresh = false) {
+    stop();
+    const mine = attempt;
+    const current = () => mine === attempt;
+    try {
+      const { match, summaries } = await api<{ match: Match; summaries: Summary[] }>(url, { retry: false });
+      if (!current()) return;
+      const same = !fresh && view.match?.cycle === match.cycle;
+      set({ match, summaries, ...(!same && { balls: [], state: newMatch(match.team_a, match.team_b) }) });
+      // Again from the first ball still without commentary: its text may have gone out while we were away.
+      const since = (view.balls.find((ball) => !ball.commentary)?.seq ?? lastSeq() + 1) - 1;
+
+      ws = new WebSocket(`${origin.replace(/^http/, 'ws')}/ws?matchId=${DEMO_MATCH_ID}&since=${since}`);
+      ws.onmessage = ({ data }) => {
+        if (!current()) return;
+        listenForSilence();
+        receive(JSON.parse(data));
+      };
+      ws.onclose = () => current() && lost();
+      listenForSilence();
+    } catch {
+      if (current()) lost();
+    }
+  }
+
+  function listenForSilence() {
+    clearTimeout(silenceTimer);
+    silenceTimer = setTimeout(lost, SILENCE_MS);
+  }
+
+  const lastSeq = () => view.balls.at(-1)?.seq ?? view.match!.replay_from;
+
+  function receive(message: any) {
+    if (message.type === 'hello') {
+      failures = 0;
+      const behind = Math.max(0, message.latest_seq - lastSeq());
+      set({ connection: 'live', behind });
+      if (behind) setTimeout(() => set({ behind: 0 }), CATCH_UP_SHOWN_MS);
+      // These have no order to catch up by, so they are simply loaded again.
+      void loadChat();
+      void loadLeaderboard();
+    } else if (message.type === 'ball') receiveBall(message);
+    else if (message.type === 'commentary') {
+      set({ balls: view.balls.map((ball) => (ball.seq === message.seq ? { ...ball, commentary: message.text } : ball)) });
+    } else if (message.type === 'summary') {
+      if (message.cycle !== view.match!.cycle) return;
+      set({ summaries: [...view.summaries.filter((s) => s.innings !== message.innings), message].sort((a, b) => a.innings - b.innings) });
+    } else if (message.type === 'leaderboard') set({ leaderboard: message.leaderboard });
+    else if (message.type === 'chat') addChat([message]);
+  }
+
+  function receiveBall(ball: LiveBall) {
+    if (ball.cycle !== view.match!.cycle) {
+      // The next match has begun: fetch its teams.
+      if (ball.cycle > view.match!.cycle) void connect();
+      return;
+    }
+    if (ball.seq <= lastSeq()) {
+      if (ball.commentary) set({ balls: view.balls.map((b) => (b.seq === ball.seq ? ball : b)) });
+      return;
+    }
+    try {
+      if (ball.seq !== lastSeq() + 1) throw new Error('gap');
+      const state = applyBall(view.state!, ball);
+      const { runs, wkts, legal_balls } = state.innings[ball.innings - 1];
+      if (runs !== ball.score_runs || wkts !== ball.score_wkts || legal_balls !== ball.legal_balls) throw new Error('score');
+      set({ balls: [...view.balls, ball], state });
+    } catch {
+      // Never show a wrong score: start again from the server's own record. Through `lost`, so it cannot spin.
+      set({ balls: [], state: null, match: null });
+      lost();
+    }
+  }
+
+  function addChat(messages: ChatMessage[]) {
+    const byId = new Map([...(view.chat ?? []), ...messages].map((m) => [m.id, m]));
+    set({ chat: [...byId.values()].sort((a, b) => a.id - b.id).slice(-CHAT_SIZE) });
+  }
+
+  // A failure leaves what is on screen. Every reconnect tries again.
+  const loadChat = () => api<{ messages: ChatMessage[] }>(`${url}/chat`).then((r) => addChat(r.messages), () => {});
+  const loadLeaderboard = () => api<{ leaderboard: Leader[] }>(`${url}/leaderboard`).then((r) => set({ leaderboard: r.leaderboard }), () => {});
+
+  return {
+    url,
+    getView: () => view,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    connect: () => void connect(),
+    /** The device knows it is offline, long before the socket would notice. */
+    offline: lost,
+    /** The device is awake or online again: do not wait for the next retry. */
+    wake: () => view.connection !== 'live' && void connect(),
+    addChat,
+    stop,
+  };
+}
+

@@ -48,6 +48,14 @@ export function predictionRoutes(app: FastifyInstance, sql: Sql) {
     },
   );
 
+  /** The fan's own predictions for the match being played. */
+  app.get<{ Params: { id: string } }>('/api/matches/:id/predictions', { onRequest: authenticate }, async (req) => ({
+    predictions: await sql`
+      SELECT p.id, p.cycle, p.innings, p.over, p.bucket, p.points
+      FROM predictions p JOIN matches m ON m.id = p.match_id AND m.cycle = p.cycle
+      WHERE p.match_id = ${req.params.id} AND p.user_id = ${req.user.sub} ORDER BY p.innings, p.over`,
+  }));
+
   app.get<{ Params: { id: string } }>('/api/matches/:id/leaderboard', async (req, reply) => {
     const rows = await leaderboard(sql, req.params.id);
     if (!rows.length && !(await sql`SELECT 1 FROM matches WHERE id = ${req.params.id}`).length) {

@@ -1,14 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-
-function App() {
-  return (
-    <main>
-      <h1>Krikbuzz Live</h1>
-      <p>Match centre coming soon.</p>
-    </main>
-  );
-}
+import { App } from './App.js';
+import './style.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -27,6 +27,19 @@ export function matchRoutes(app: FastifyInstance, sql: Sql, audience: Audience) 
     };
   });
 
+  /** What a page needs before it follows the balls: the teams, the summaries so far, and where this match's balls begin. */
+  app.get<{ Params: { id: string } }>('/api/matches/:id', async (req, reply) => {
+    const [match] = await sql`
+      SELECT id, title, status, paused, cycle, team_a, team_b,
+             coalesce((SELECT min(seq) - 1 FROM balls WHERE match_id = m.id AND cycle = m.cycle),
+                      (SELECT max(seq) FROM balls WHERE match_id = m.id), 0) AS replay_from
+      FROM matches m WHERE id = ${req.params.id}`;
+    if (!match) return reply.code(404).send({ error: 'Match not found' });
+    const summaries = await sql`
+      SELECT innings, summary, highlights FROM innings_summaries WHERE match_id = ${match.id} AND cycle = ${match.cycle} ORDER BY innings`;
+    return { match, summaries };
+  });
+
   app.get<{ Params: { id: string }; Querystring: { since: number } }>(
     '/api/matches/:id/balls',
     // The maximum is Postgres's integer limit: anything above it would be a 500.

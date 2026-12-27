@@ -135,6 +135,8 @@ export function attachHub(app: FastifyInstance, sql: Sql, bus: EventEmitter, aud
       }
       client.alive = false;
       client.ws.ping();
+      // Browsers hide pings from the page, so it also gets a message: silence means its connection is dead.
+      client.ws.send('{"type":"heartbeat"}');
     }
   }, HEARTBEAT_MS);
 
