@@ -96,7 +96,38 @@ The typeface is [Archivo](https://github.com/Omnibus-Type/Archivo), under the
 
 ## AI usage log
 
-**In the product**
+### In development
+
+Tool: [Claude Code](https://claude.com/claude-code), working from a written plan, [PLAN.md](PLAN.md). Each phase has a
+list of checks to pass before the next one starts.
+
+| Stage | Claude Code | Author |
+|---|---|---|
+| Plan | Drafted the design, data model and phases from the brief | Set the limits: free services only, and a site that stays up through judging |
+| Product | Suggested options and their costs | Chose real IPL finals over random balls, a match that plays only while watched, and Gemini as the backup to Groq |
+| Code | Wrote most of the code, tests and documents | Asked for changes, including the redesign, the colours and the richer scorecard |
+| Release | Prepared each change and ran the checks | Reviewed, committed and pushed every change |
+| Operations | Checked the live site after deploys | Runs the hosting, database, Redis, AI and monitoring accounts, and holds the keys |
+
+How its work was checked:
+
+| Check | What it covers |
+|---|---|
+| 159 automated tests | The cricket engine, API, sockets, predictions and AI checks. CI runs them on every push, with real Postgres and Redis |
+| `npm run contract` | Every endpoint and socket message the brief names, against a running server |
+| `npm run loadtest` | 50 viewers on the live site: speed, and no ball missing after a reconnect |
+| Failure tests | Cut and silent connections, server restarts, and Postgres or Redis going away |
+
+Faults in the generated code that these checks found, now fixed and covered by the tests where noted:
+
+| Fault | Fix |
+|---|---|
+| One malformed socket request stopped the whole server | The address is parsed safely and refused with 404 (tested) |
+| After a silent network drop, the page took over 45 seconds to recover | The socket reconnects before anything else: about 20 seconds |
+| A mistyped `REDIS_URL` stopped the server from starting | It logs a warning and runs without Redis |
+| A pause or summary sent while a page was loading was lost | The server sends recent ones again on connect (tested) |
+
+### In the product
 
 | Job | Model | When |
 |---|---|---|
@@ -105,5 +136,3 @@ The typeface is [Archivo](https://github.com/Omnibus-Type/Archivo), under the
 | Chat moderation | `qwen3.8-27b`, then `gpt-oss-20b` and Gemini | Live, after a word filter |
 
 No score or statistic comes from an AI. [ARCHITECTURE.md](ARCHITECTURE.md#how-the-ai-is-kept-from-inventing-numbers) explains the checks.
-
-
