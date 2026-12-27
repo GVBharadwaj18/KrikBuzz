@@ -350,7 +350,7 @@ The web build is served statically by the Fastify server (one origin, so no CORS
   - A gitleaks scan; make the repo public.
   - The 3-line summary.
 - **Gate:**
-  - [ ] Every checkbox in sections 7 and 10 is ticked against the **live** URL.
+  - [ ] Every checkbox in sections 7 and 9 is ticked against the **live** URL.
   - [ ] An incognito walkthrough on a real phone.
   - [ ] Endpoint names diffed against the brief.
   - [ ] Submitted by **6 PM IST on 27 Dec** (6 h buffer).
@@ -359,20 +359,13 @@ Commit small and often with meaningful messages, since commits are graded.
 
 ---
 
-## 8. Walkthrough answers (prepared)
-- **Reconnect:** subscribe-buffer → replay `seq>since` from the ring buffer or DB → flush deduped by seq → live. The client also detects gaps and backfills through REST.
-- **AI not inventing stats:** numbers are computed deterministically, the LLM only phrases them, there is a post-validator on every number, an exact refusal string, temperature 0, and common questions are answered with no LLM at all.
-- **What breaks first at 100k fans:** (1) **reconnect storms** after a deploy or network blip hit Postgres with replay queries, mitigated by the ring buffer, jittered backoff and a snapshot plus tail replay; (2) the **per-node socket count** and the cost of the fan-out send loop, around 20 to 50k sockets per Node process, so scale out behind Redis and later move to a dedicated edge/pub-sub layer (e.g. Centrifugo/Ably) or sharded channels; (3) **chat** volume turns unreadable and expensive to moderate, so shard into rooms and sample; (4) **LLM quota** for Ask, so cache by `(question, seq)`, fast-path intents and rate-limit per user. Commentary costs one LLM call per ball no matter how many fans, so it isn't the bottleneck.
-
----
-
-## 9. Docs required
+## 8. Docs required
 - **README.md:** setup, `.env.example` (DATABASE_URL, REDIS_URL, JWT_SECRET, GROQ_API_KEY, ADMIN_EMAIL/PASSWORD, VAPID keys, WEB_ORIGIN), test logins (fan and admin), a feature status table (M1–M7, G1, G2, bonuses), load-test results, an AI usage log.
 - **ARCHITECTURE.md:** the diagram above, data model, ball lifecycle, reconnect protocol, AI guardrails, trade-offs (fail-open moderation after the blocklist, JWT without a revocation list, a single Postgres writer, seq never resets), 100k-fan scaling.
 
 ---
 
-## 10. Verification
+## 9. Verification
 - `npm test`: vitest unit tests (engine: legal balls, overs, run rate, strike rotation, extras; bucket scoring; rate limiter; number validator) plus contract tests (supertest + `ws` against an ephemeral pg) covering every required endpoint, status codes, 403 on simulate for a fan, double prediction 409, locked prediction rejected, chat 429 on the 6th message, 422 on abuse.
 - Failure tests: drop one WS message on purpose (a test hook) and check that the client backfills in order; deliver N+1 before N and check the score is the same; submit a prediction for over N after its first ball and expect 409; force the scoring job to fail and check the next over end scores both overs.
 - `npm run loadtest --url wss://<live>/ws --clients 50`: asserts every client got every ball, max latency under 1 s, and that a forced disconnect then reconnect with `since` gets the exact missed seqs in order.
