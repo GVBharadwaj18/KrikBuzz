@@ -65,15 +65,14 @@ export function followMatch(origin: string) {
     retryTimer = setTimeout(connect, wait);
   }
 
-  /** `fresh` throws away the balls held and fetches them all again. */
-  async function connect(fresh = false) {
+  async function connect() {
     stop();
     const mine = attempt;
     const current = () => mine === attempt;
     try {
       const { match, summaries } = await api<{ match: Match; summaries: Summary[] }>(url, { retry: false });
       if (!current()) return;
-      const same = !fresh && view.match?.cycle === match.cycle;
+      const same = view.match?.cycle === match.cycle;
       set({ match, summaries, ...(!same && { balls: [], state: newMatch(match.team_a, match.team_b) }) });
       // Again from the first ball still without commentary: its text may have gone out while we were away.
       const since = (view.balls.find((ball) => !ball.commentary)?.seq ?? lastSeq() + 1) - 1;
@@ -101,6 +100,8 @@ export function followMatch(origin: string) {
   function receive(message: any) {
     if (message.type === 'hello') {
       failures = 0;
+      // The server's record is shorter than ours, so it is not the one we were following.
+      if (message.latest_seq < lastSeq()) return startOver();
       const behind = Math.max(0, message.latest_seq - lastSeq());
       set({ connection: 'live', behind });
       if (behind) setTimeout(() => set({ behind: 0 }), CATCH_UP_SHOWN_MS);
@@ -115,6 +116,11 @@ export function followMatch(origin: string) {
       set({ summaries: [...view.summaries.filter((s) => s.innings !== message.innings), message].sort((a, b) => a.innings - b.innings) });
     } else if (message.type === 'leaderboard') set({ leaderboard: message.leaderboard });
     else if (message.type === 'chat') addChat([message]);
+  }
+
+  function startOver() {
+    set({ balls: [], state: null, match: null });
+    lost();
   }
 
   function receiveBall(ball: LiveBall) {
@@ -135,8 +141,7 @@ export function followMatch(origin: string) {
       set({ balls: [...view.balls, ball], state });
     } catch {
       // Never show a wrong score: start again from the server's own record. Through `lost`, so it cannot spin.
-      set({ balls: [], state: null, match: null });
-      lost();
+      startOver();
     }
   }
 
@@ -157,6 +162,15 @@ export function followMatch(origin: string) {
       return () => void listeners.delete(listener);
     },
     connect: () => void connect(),
+    /** Shows a match kept from an earlier visit until the server answers. Connecting carries on from its last ball. */
+    restore({ match, balls, summaries }: Pick<View, 'balls' | 'summaries'> & { match: Match }) {
+      if (view.match) return;
+      try {
+        set({ match, balls, summaries, state: balls.reduce<MatchState>(applyBall, newMatch(match.team_a, match.team_b)) });
+      } catch {
+        // Kept by an older version of the app: the server has the real one.
+      }
+    },
     /** The device knows it is offline, long before the socket would notice. */
     offline: lost,
     /** The device is awake or online again: do not wait for the next retry. */

@@ -2,8 +2,8 @@ const LINGER_MS = 60_000;
 
 /**
  * Whether anyone is following the match. It only plays while watched, so an idle site lets the
- * database sleep.
- * shortcut: counts this server's viewers only, share it through Redis when there are two (Phase 11).
+ * database sleep. Counts this server's viewers only: with several servers, one that has viewers runs the
+ * match for all (see Leader).
  */
 export class Audience {
   private viewers = 0;

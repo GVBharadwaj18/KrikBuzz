@@ -7,6 +7,7 @@ import { addCommentary, addSummary } from '../ai/narrate.js';
 import { ballMessage, type BallRow } from '../balls.js';
 import { startCycle } from '../db/index.js';
 import { leaderboard, scoreFinishedOvers } from '../predictions.js';
+import { pushWicket } from '../push.js';
 import { replayFor } from './replays.js';
 
 const MAX_BACKOFF_MS = 5000;
@@ -49,6 +50,8 @@ async function saveNextBall(tx: ISql, game: Game) {
 function announce(sql: Sql, bus: EventEmitter, log: FastifyBaseLogger, { state, last, played }: Game & { last: BallRow }) {
   bus.emit(DEMO_MATCH_ID, ballMessage(last));
   addCommentary(sql, bus, last, played - 1).catch((err) => log.error(err, 'commentary failed'));
+
+  if (last.wicket) pushWicket(sql, last, state).catch((err) => log.error(err, 'wicket alert failed'));
 
   const done = matchResult(state) !== null;
   const next = done ? null : nextOver(last);
@@ -98,6 +101,7 @@ export async function runSimulator(sql: Sql, bus: EventEmitter, log: FastifyBase
   while (!signal.aborted) {
     try {
       if (!isWatching()) {
+        game = null; // Another server, or an admin, may bowl meanwhile.
         await sleep(IDLE_CHECK_MS, undefined, { signal });
         continue;
       }

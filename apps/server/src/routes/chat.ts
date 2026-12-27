@@ -1,6 +1,7 @@
 import type { EventEmitter } from 'node:events';
 import { DEMO_MATCH_ID } from '@krikbuzz/shared';
 import type { FastifyInstance } from 'fastify';
+import type { Redis } from 'ioredis';
 import type { Sql } from 'postgres';
 import { authenticate } from '../auth.js';
 import { moderate } from '../moderation.js';
@@ -10,8 +11,8 @@ type MessageRow = { id: number; user_id: string; name: string; text: string; cre
 
 const chatMessage = ({ id, user_id, name, text, created_at }: MessageRow) => ({ id, userId: user_id, name, text, ts: created_at.toISOString() });
 
-export function chatRoutes(app: FastifyInstance, sql: Sql, bus: EventEmitter) {
-  const limit = new SlidingWindow(5, 10_000);
+export function chatRoutes(app: FastifyInstance, sql: Sql, bus: EventEmitter, redis?: Redis) {
+  const limit = new SlidingWindow('chat', 5, 10_000, redis);
 
   // Open to everyone, like the live feed that carries the same messages.
   app.get<{ Params: { id: string } }>('/api/matches/:id/chat', async (req, reply) => {
@@ -31,7 +32,7 @@ export function chatRoutes(app: FastifyInstance, sql: Sql, bus: EventEmitter) {
     async (req, reply) => {
       if (req.params.id !== DEMO_MATCH_ID) return reply.code(404).send({ error: 'Match not found' });
 
-      const wait = limit.hit(req.user.sub);
+      const wait = await limit.hit(req.user.sub);
       if (wait) {
         return reply.code(429).header('retry-after', Math.ceil(wait / 1000)).send({ error: 'Slow down: 5 messages every 10 seconds' });
       }

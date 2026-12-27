@@ -4,8 +4,10 @@ import jwt from '@fastify/jwt';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import Fastify from 'fastify';
+import type { Redis } from 'ioredis';
 import type { Sql } from 'postgres';
 import { Audience } from './audience.js';
+import { pushRoutes } from './push.js';
 import { askRoutes } from './routes/ask.js';
 import { authRoutes } from './routes/auth.js';
 import { chatRoutes } from './routes/chat.js';
@@ -14,10 +16,10 @@ import { predictionRoutes } from './routes/predictions.js';
 import { simulateRoutes } from './routes/simulate.js';
 import { attachHub } from './ws/hub.js';
 
-type Options = { jwtSecret: string; bus?: EventEmitter; audience?: Audience };
+type Options = { jwtSecret: string; bus?: EventEmitter; audience?: Audience; redis?: Redis };
 
 // Built separately from listen() so tests can drive it with app.inject().
-export function buildApp(sql: Sql, { jwtSecret, bus = new EventEmitter(), audience = new Audience() }: Options) {
+export function buildApp(sql: Sql, { jwtSecret, bus = new EventEmitter(), audience = new Audience(), redis }: Options) {
   const app = Fastify({ logger: process.env.NODE_ENV !== 'test' });
 
   // Postgres text cannot hold a NUL character. That is the sender's mistake, not a server error.
@@ -37,17 +39,19 @@ export function buildApp(sql: Sql, { jwtSecret, bus = new EventEmitter(), audien
         return reply.code(503).send({ status: 'error' });
       }
     }
-    return { status: 'ok' };
+    // Redis down is not an error: everything works without it, on one server.
+    return { status: 'ok', redis: req.query.deep === '1' && redis ? redis.status : undefined };
   });
 
   app.register(jwt, { secret: jwtSecret, sign: { expiresIn: '12h' } });
-  app.register(rateLimit, { global: false });
+  app.register(rateLimit, { global: false, redis, nameSpace: 'krikbuzz:limit:', skipOnError: true });
   // Registered, so they load after the rate limiter they need.
   app.register(authRoutes, { sql });
   app.register(askRoutes, { sql });
+  app.register(pushRoutes, { sql });
   matchRoutes(app, sql, audience);
   predictionRoutes(app, sql);
-  chatRoutes(app, sql, bus);
+  chatRoutes(app, sql, bus, redis);
   simulateRoutes(app, sql, bus);
   attachHub(app, sql, bus, audience);
 

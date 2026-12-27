@@ -1,14 +1,32 @@
-/**
- * At most `max` hits per key in any `windowMs`.
- * shortcut: kept in this server's memory, move to Redis when there are two servers (Phase 11).
- */
+import { randomUUID } from 'node:crypto';
+import type { Redis } from 'ioredis';
+
+const HIT = `
+local now, window = tonumber(ARGV[1]), tonumber(ARGV[2])
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - window)
+if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[3]) then
+  return tonumber(redis.call('ZRANGE', KEYS[1], 0, 0, 'WITHSCORES')[2]) + window - now
+end
+redis.call('ZADD', KEYS[1], now, ARGV[4])
+redis.call('PEXPIRE', KEYS[1], window)
+return 0`;
+
+/** At most `max` hits per key in any `windowMs`, counted in Redis across all servers. Without Redis, each server counts its own. */
 export class SlidingWindow {
   private hits = new Map<string, number[]>();
 
-  constructor(private max: number, private windowMs: number) {}
+  constructor(private name: string, private max: number, private windowMs: number, private redis?: Redis) {}
 
   /** Counts a hit and returns 0, or returns how many ms to wait if the key is over its limit. */
-  hit(key: string, now = Date.now()) {
+  async hit(key: string): Promise<number> {
+    const now = Date.now();
+    if (this.redis) {
+      try {
+        return (await this.redis.eval(HIT, 1, `krikbuzz:${this.name}:${key}`, now, this.windowMs, this.max, randomUUID())) as number;
+      } catch {
+        // Redis is down: count here.
+      }
+    }
     const recent = (this.hits.get(key) ?? []).filter((time) => time > now - this.windowMs);
     if (recent.length >= this.max) return recent[0] + this.windowMs - now;
     this.hits.set(key, [...recent, now]);
