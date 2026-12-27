@@ -77,7 +77,7 @@ signs up two fans named "Contract check", who stay in the database.
 
 | Where | Viewers | Slowest ball | Reconnect after 10 seconds away |
 |---|---|---|---|
-| Live site, from a home connection | 50 | under 0.3 s | every missed ball, in order |
+| Live site, from a home connection | 50 | 0.8 s (99% within 0.2 s) | every missed ball, in order |
 | One local server | 300 | under 0.3 s | every missed ball, in order |
 | Two local servers and Redis | 300 on each | under 0.4 s | every missed ball, in order |
 
